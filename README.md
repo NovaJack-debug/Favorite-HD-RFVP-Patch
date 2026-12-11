@@ -45,3 +45,5 @@ python fix-fonts.py --source 原字体目录 构建副本/crates/rfvp/src/subsys
 
 - [樱花萌放高清补丁](https://github.com/NovaJack-debug/Sakura-1440p-patch)
 - [FVP 文本回跳补丁](https://github.com/NovaJack-debug/fvp-text-jump)
+
+[返回 FVP 补丁项目导航](https://github.com/NovaJack-debug/FVP-Project-Hub)
