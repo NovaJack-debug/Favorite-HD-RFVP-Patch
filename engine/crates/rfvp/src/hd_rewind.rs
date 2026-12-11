@@ -1,0 +1,27 @@
+use crate::script::parser::Parser;
+use std::sync::OnceLock;
+
+// Layouts from the five HD scripts. Check the opcodes at each hook before enabling it.
+pub(crate) struct Hd {
+    pub rows: [usize; 2], pub commit: usize, pub capture: [usize; 2],
+    pub first: usize, pub click: usize, pub selected: u16, pub skip: u16,
+}
+static GAME: OnceLock<Hd> = OnceLock::new();
+pub(crate) fn game() -> Option<&'static Hd> { GAME.get() }
+pub(crate) fn detect(parser: &Parser) -> bool {
+    for (rows, commit, capture, first, click, selected, skip) in [
+        ([0x4f531,0x4f6c2],0x4fa28,[0x4fc67,0x4fd48],0x805cc,0x808e5,976,119),
+        ([0x549ab,0x54b3c],0x54ea2,[0x550e1,0x551c2],0x8614d,0x86466,977,119),
+        ([0x3a3f6,0x3a587],0x3a8ed,[0x3ab33,0x3ac14],0x69162,0x6947b,918,124),
+        ([0x44555,0x446e6],0x44a67,[0x44cad,0x44d8e],0x7976a,0x79a83,1030,124),
+        ([0x4955f,0x496f0],0x49ae4,[0x49f42,0x49e06],0x79fb8,0x7a2d1,1059,124),
+    ] {
+        let matches = |pc:usize, bytes:&[u8]| bytes.iter().enumerate().all(|(i,b)| parser.read_u8(pc+i).ok()==Some(*b));
+        if rows.iter().all(|&r| matches(r,&[12,2,15])) && matches(commit,&[8,8,3,26,0])
+            && matches(capture[1], &[8,22,15]) && matches(click,&[20,12,2,31])
+            && (0..5).all(|i| matches(first+i*40,&[20,9,34])) {
+            return GAME.set(Hd{rows,commit,capture,first,click,selected,skip}).is_ok();
+        }
+    }
+    false
+}
