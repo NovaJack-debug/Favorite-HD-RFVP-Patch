@@ -132,6 +132,7 @@ impl GpuPrimRenderer {
         };
 
         Self {
+            portrait_view: Default::default(),
             virtual_size,
             vb,
             vb_capacity,
