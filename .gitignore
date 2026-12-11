@@ -1,0 +1,6 @@
+games/
+font-cache/
+*.exe
+*.zip
+target/
+__pycache__/
