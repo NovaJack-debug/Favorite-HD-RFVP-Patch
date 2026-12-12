@@ -2,7 +2,9 @@ param([byte[]]$Bytes)
 $sha=[Security.Cryptography.SHA256]::Create()
 try {
     $hash=[BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-','')
-    $profile=Get-Content -Raw (Join-Path $PSScriptRoot 'Legacy-Rewind.json') | ConvertFrom-Json | Where-Object hash -eq $hash
+    # Windows PowerShell 5.1 emits the entire JSON array as one pipeline object.
+    $profiles=Get-Content -Raw (Join-Path $PSScriptRoot 'Legacy-Rewind.json') | ConvertFrom-Json
+    $profile=$profiles | Where-Object { $_.hash -eq $hash } | Select-Object -First 1
     if($profile){
         foreach($edit in $profile.edits){
             $hex=$edit[1]
@@ -13,3 +15,4 @@ try {
     }
     return ,$Bytes
 } finally {$sha.Dispose()}
+
