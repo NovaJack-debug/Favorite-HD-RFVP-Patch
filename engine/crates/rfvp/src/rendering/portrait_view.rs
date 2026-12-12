@@ -46,6 +46,10 @@ impl PortraitView {
                 true
             }
             WindowEvent::CursorMoved { .. } => {
+                if !inside {
+                    self.drag_from = None;
+                    return false;
+                }
                 if let Some(previous) = self.drag_from {
                     self.offset += point - previous;
                     self.drag_from = Some(point);

@@ -64,6 +64,13 @@ $start.UseShellExecute=$false
 $start.RedirectStandardInput=$true
 $start.Arguments='--project-dir "'+$source.FullName+'" --nls '+$Encoding+' --system-font --text-hidpi true'
 $start.EnvironmentVariables['FAVORITE_HD_DIRECT']='1'
+# The trilogy's HCB omits the _HD suffix used by its original executable.
+$gameName=$scriptFile.BaseName
+if($gameName -in 'iroseka','irohika','akaseka'){$gameName+='_HD'}
+$originalExe=Join-Path $source.FullName ($gameName+'.exe')
+if([IO.File]::Exists($originalExe)){
+    $start.EnvironmentVariables['FAVORITE_HD_ICON']=$originalExe
+}
 if($scriptFile.BaseName -eq 'HoshimemoEH_HD'){
     $start.EnvironmentVariables['FAVORITE_HD_EH_MARKER']=Join-Path $PSScriptRoot 'eh-gallery-marker.nvsg'
 }

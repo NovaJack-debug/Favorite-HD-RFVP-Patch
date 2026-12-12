@@ -1,22 +1,30 @@
 # Favorite HD RFVP Patch
 
-基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放与拖动、高清文字和文本回跳。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》。本项目由 AI 编写。
+基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放与拖动、高清文字和文本回跳，支持高 DPI 窗口缩放和原版游戏图标。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》。本项目由 AI 编写。
 
 ## 下载与使用
 
-从 [1.01 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.01) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+从 [1.02 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.02) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
 
 播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
 
 操作细节见[使用说明](使用说明.md)。官方鉴赏内滚轮缩放、中键拖动、Home 复位。LOG 点击台词回跳，F7 打开快照列表。
 
+## 1.02 更新
+
+- 拖动边框自由缩放，F6 恢复 1920×1080 客户区并居中。桌面空间不足时自动等比缩小，无需设置高 DPI 替代。F11 切换全屏并保留自定义窗口大小。
+- 缩放保持游戏内部渲染分辨率。非 16∶9 窗口的黑边不响应点击和滚轮。
+- 标题栏和任务栏使用对应游戏的图标，请保留原版 EXE 和文件名。
+- 修复 Windows PowerShell 5.1 下部分已安装旧版回跳补丁的 EH 脚本无法启用 LOG 回跳和 F7 的问题。
+
 ## 分支与技术文档
 
-main 和 Release 提供三合一版本。独立源码分支为 [gallery-zoom](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/gallery-zoom)、[hd-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/hd-text)、[text-rewind](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/text-rewind)。
+main 和 Release 提供三合一版本。独立源码分支为 [gallery-zoom](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/gallery-zoom)、[hd-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/hd-text)、[text-rewind](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/text-rewind)、[window-icons](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/window-icons)。
 
 - [立绘鉴赏缩放与拖动的实现原理](docs/gallery-zoom.md)
 - [高清文字与系统字体的实现原理](docs/hd-text.md)
 - [LOG、F7 与跨启动文本回跳的实现原理](docs/text-rewind.md)
+- [窗口缩放、黑边过滤与任务栏图标的实现原理](docs/window-icons.md)
 
 ## 构建当前分支
 

@@ -126,10 +126,32 @@ fn find_exact_game_video_mode(
     }
 }
 
+#[cfg(windows)]
+#[path = "window_fit.rs"]
+mod window_fit;
+
+#[cfg(windows)]
+#[path = "game_icon.rs"]
+mod game_icon;
+
 #[derive(Clone, Copy, Debug)]
 struct WindowedRestoreState {
     size: PhysicalSize<u32>,
     pos: Option<PhysicalPosition<i32>>,
+}
+
+fn restore_window(window: &Window, game: (u32, u32), saved: Option<WindowedRestoreState>) {
+    #[cfg(windows)]
+    let saved = {
+        let size = saved.map(|s| (s.size.width, s.size.height)).unwrap_or(game);
+        window_fit::target(window, size, saved.and_then(|s| s.pos)).or(saved)
+    };
+    if let Some(state) = saved {
+        let _ = window.request_inner_size(state.size);
+        if let Some(pos) = state.pos {
+            window.set_outer_position(pos);
+        }
+    }
 }
 
 pub struct App {
@@ -142,6 +164,8 @@ pub struct App {
     scheduler: Scheduler,
     layer_machine: SceneMachine,
     window: Option<Arc<Window>>,
+    #[cfg(windows)]
+    _game_icons: Option<game_icon::GameIcons>,
 
     /// Scale factor provided by the host when no winit window exists (iOS host mode).
     native_scale_factor: f64,
@@ -399,11 +423,15 @@ impl App {
                         self.surface
                             .configure(&self.resources.device, &self.surface_config);
                     }
-                    WindowEvent::ScaleFactorChanged { .. } => {
-                        // self.renderer.as_mut().unwrap().resize(
-                        //     self.window.as_ref().expect("Missing window").inner_size(),
-                        //     *scale_factor,
-                        // );
+                    #[cfg(windows)]
+                    WindowEvent::ScaleFactorChanged { inner_size_writer, .. } => {
+                        let w = self.window.as_ref().unwrap();
+                        if w.fullscreen().is_none() && !w.is_maximized() {
+                            let size = w.inner_size();
+                            if let Some(fit) = window_fit::target(w, (size.width, size.height), w.outer_position().ok()) {
+                                let _ = inner_size_writer.clone().request_inner_size(fit.size);
+                            }
+                        }
                     }
                     WindowEvent::RedrawRequested => {
                         self.mem_report();
@@ -449,6 +477,21 @@ impl App {
                             && !event.repeat
                         {
                             match event.physical_key {
+                                #[cfg(windows)]
+                                PhysicalKey::Code(KeyCode::F6) => {
+                                    let w = self.window();
+                                    if w.fullscreen().is_none() {
+                                        w.set_maximized(false);
+                                        restore_window(w, self.virtual_size, None);
+                                    } else {
+                                        self.windowed_restore = Some(WindowedRestoreState {
+                                            size: PhysicalSize::new(self.virtual_size.0, self.virtual_size.1),
+                                            pos: None,
+                                        });
+                                        gd_write(&self.game_data).set_render_flag(0);
+                                    }
+                                    return;
+                                }
                                 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
                                 PhysicalKey::Code(KeyCode::F7) if gd_write(&self.game_data).save_manager.sakura_text_jump => {
                                     let (revision, entries) = {
@@ -508,6 +551,15 @@ impl App {
                         let mut gd = gd_write(&self.game_data);
                         let cursor_move = matches!(event, WindowEvent::CursorMoved { .. });
                         let surface = (self.surface_config.width, self.surface_config.height);
+                        #[cfg(windows)]
+                        if matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(true)
+                            | WindowEvent::CursorEntered { .. } | WindowEvent::Moved(_)) {
+                            if let Some(pos) = window_fit::pointer(self.window()) {
+                                crate::subsystem::event_handler::map_pointer(&mut gd, surface, self.virtual_size, pos);
+                            } else {
+                                gd.inputs_manager.set_mouse_in(false);
+                            }
+                        }
                         if cursor_move {
                             update_input_events(event, &mut **gd, surface, self.virtual_size);
                         }
@@ -810,11 +862,8 @@ impl App {
                 w.set_decorations(true);
                 w.set_maximized(false);
 
-                if let Some(st) = self.windowed_restore.take() {
-                    w.request_inner_size(st.size);
-                    if let Some(pos) = st.pos {
-                        let _ = w.set_outer_position(pos);
-                    }
+                if let Some(saved) = self.windowed_restore.take() {
+                    restore_window(w, self.virtual_size, Some(saved));
                 }
             }
             1 => {
@@ -843,11 +892,8 @@ impl App {
                     w.set_fullscreen(None);
                     w.set_decorations(true);
                     w.set_maximized(false);
-                    if let Some(st) = self.windowed_restore.take() {
-                        w.request_inner_size(st.size);
-                        if let Some(pos) = st.pos {
-                            let _ = w.set_outer_position(pos);
-                        }
+                    if let Some(saved) = self.windowed_restore.take() {
+                        restore_window(w, self.virtual_size, Some(saved));
                     }
                     let mut gd = gd_write(&self.game_data);
                     gd.set_render_flag_local(0);
@@ -2708,6 +2754,9 @@ impl AppBuilder {
     /// (e.g. SwiftUI launchers) that already own the platform main loop.
     pub fn build(mut self) -> anyhow::Result<Box<BuiltApp>> {
         let event_loop = EventLoop::new().context("Event loop could not be created")?;
+        // winit establishes process DPI awareness before Shell chooses icon sizes.
+        #[cfg(windows)]
+        let game_icons = game_icon::GameIcons::load();
         event_loop.set_control_flow(ControlFlow::Poll);
 
         let wc = self
@@ -2716,11 +2765,27 @@ impl AppBuilder {
             .clone()
             .ok_or_else(|| anyhow::anyhow!("The window configuration has not been found"))?;
 
+        #[cfg(windows)]
+        let visible = wc.visibility;
         let window_builder: WindowAttributes = wc.into(&self.config);
+        #[cfg(windows)]
+        let window_builder = window_builder
+            .with_visible(false)
+            .with_inner_size(PhysicalSize::new(self.size.0, self.size.1))
+            .with_resizable(true)
+            .with_min_inner_size(PhysicalSize::new(320u32, 180u32));
         let window = event_loop
             .create_window(window_builder)
             .context("An error occured while building the main game window")?;
 
+        #[cfg(windows)]
+        {
+            if let Some(icons) = &game_icons {
+                icons.apply(&window);
+            }
+            restore_window(&window, self.size, None);
+            window.set_visible(visible);
+        }
         let window = Arc::new(window);
 
         // WindowMode(3) in the original engine reflects whether an exact game-resolution
@@ -2951,6 +3016,8 @@ impl AppBuilder {
                 ptr::addr_of_mut!((*p).scheduler).write(self.scheduler);
                 ptr::addr_of_mut!((*p).layer_machine).write(layer_machine);
                 ptr::addr_of_mut!((*p).window).write(Some(window.clone()));
+                #[cfg(windows)]
+                ptr::addr_of_mut!((*p)._game_icons).write(game_icons);
                 ptr::addr_of_mut!((*p).native_scale_factor).write(window.scale_factor());
                 ptr::addr_of_mut!((*p).pump_mode).write(false);
                 ptr::addr_of_mut!((*p).windowed_restore).write(None);
