@@ -5,9 +5,9 @@
     [switch]$PrepareOnly
 )
 $ErrorActionPreference='Stop'
-$source=Get-Item -LiteralPath $Game
+$source=Get-Item -LiteralPath $Game -Force
 if (!$source.PSIsContainer) { throw 'Select a game directory.' }
-$scripts=@(Get-ChildItem -LiteralPath $source.FullName -File -Filter '*.hcb' | Where-Object { !$_.Name.StartsWith('.') })
+$scripts=@(Get-ChildItem -LiteralPath $source.FullName -Force -File -Filter '*.hcb' | Where-Object { !$_.Name.StartsWith('.') })
 if ($scripts.Count -ne 1) { throw 'Expected one main HCB script.' }
 $scriptFile=$scripts[0]
 $translation=Join-Path $source.FullName ('.'+$scriptFile.Name)
@@ -15,60 +15,11 @@ if ($Encoding -eq 'auto') {
     $Encoding=if(Test-Path -LiteralPath $translation){'gbk'}else{'sjis'}
 }
 $inputScript=if($Encoding -eq 'gbk' -and (Test-Path -LiteralPath $translation)){$translation}else{$scriptFile.FullName}
-$sha=[Security.Cryptography.SHA256]::Create()
-$key=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($source.FullName.ToUpperInvariant()))).Replace('-','').Substring(0,12)
-$dest=Join-Path $PSScriptRoot "games/$($scriptFile.BaseName)-$key-$Encoding"
-[void][IO.Directory]::CreateDirectory($dest)
-$baseCopy=$dest
-if($OriginalProgress) {
-    $dest=$baseCopy+'-original-progress'
-    [void][IO.Directory]::CreateDirectory($dest)
-}
-function Copy-Asset($file,$target) {
-    if (Test-Path -LiteralPath $target) {
-        $existing=Get-Item -LiteralPath $target
-        if ($existing.Length -eq $file.Length -and $existing.LastWriteTimeUtc -eq $file.LastWriteTimeUtc) { return }
-    }
-    if ($OriginalProgress -and !(Test-Path -LiteralPath $target)) {
-        $cached=Join-Path $baseCopy ($target.Substring($dest.Length+1))
-        if (Test-Path -LiteralPath $cached -PathType Leaf) {
-            $asset=Get-Item -LiteralPath $cached
-            if($asset.Length -eq $file.Length -and $asset.LastWriteTimeUtc -eq $file.LastWriteTimeUtc) {
-                New-Item -ItemType HardLink -Path $target -Target $cached | Out-Null
-                return
-            }
-        }
-    }
-    if(Test-Path -LiteralPath $target){[IO.File]::Delete($target)}
-    # The engine opens these game archives and movies only for reading.
-    # Always unlink an old destination before replacing it.
-    if ($scriptFile.BaseName -in 'irohika','akaseka' -and
-        $file.Extension -in '.bin','.wmv','.mpg','.mpeg','.mp4' -and
-        $file.FullName.StartsWith($source.FullName+'\',[StringComparison]::OrdinalIgnoreCase) -and
-        [IO.Path]::GetPathRoot($file.FullName) -eq [IO.Path]::GetPathRoot($target)) {
-        try { New-Item -ItemType HardLink -Path $target -Target $file.FullName -ErrorAction Stop | Out-Null; return }
-        catch { Write-Verbose "Hard link unavailable for $target" }
-    }
-    Copy-Item -LiteralPath $file.FullName -Destination $target
-}
-Get-ChildItem -LiteralPath $source.FullName -File | Where-Object Extension -in '.bin','.ani' | ForEach-Object {
-    Copy-Asset $_ (Join-Path $dest $_.Name)
-}
-foreach ($folder in 'movie','graph','graph_bs','graph_bg','graph_vis','font','voice','se','bgm','static') {
-    $assets=Join-Path $source.FullName $folder
-    if (Test-Path -LiteralPath $assets -PathType Container) {
-        foreach ($file in (Get-ChildItem -LiteralPath $assets -File -Recurse)) {
-            $target=Join-Path $dest ($file.FullName.Substring($source.FullName.Length+1))
-            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
-            Copy-Asset $file $target
-        }
-    }
-}
-$scriptTarget=Join-Path $dest $scriptFile.Name
 # Native Chinese loaders allow translated jump targets beyond the syscall table.
 # RFVP uses the table offset as its bytecode limit. Preserve all absolute addresses.
 $bytes=[IO.File]::ReadAllBytes($inputScript)
 if ($inputScript -eq $translation) {
+
     $original=[IO.File]::ReadAllBytes($scriptFile.FullName)
     $table=[BitConverter]::ToInt32($original,0)
     if ($table -eq [BitConverter]::ToInt32($bytes,0) -and $table -ge 4 -and $original.Length -gt $table+11 -and $bytes.Length -gt $original.Length) {
@@ -98,18 +49,29 @@ if ($inputScript -eq $translation) {
 $bytes=& (Join-Path $PSScriptRoot 'Adapt-HD.ps1') $bytes $scriptFile.BaseName
 $bytes=& (Join-Path $PSScriptRoot 'Adapt-TrilogyGallery.ps1') $bytes $scriptFile.BaseName
 if($scriptFile.BaseName -eq 'HoshimemoEH_HD'){
-    $bytes=& (Join-Path $PSScriptRoot 'Adapt-EHGallery.ps1') $bytes $dest
+    $bytes=& (Join-Path $PSScriptRoot 'Adapt-EHGallery.ps1') $bytes
 }
-[IO.File]::WriteAllBytes($scriptTarget,$bytes)
-if($OriginalProgress -and !(Test-Path -LiteralPath (Join-Path $dest 'save/rfvp_global.bin'))) {
-    & (Join-Path $PSScriptRoot 'Import-Progress.ps1') $source.FullName $dest $scriptTarget
+$data=Join-Path $source.FullName 'Favorite-HD-Data'
+if($OriginalProgress -and !(Test-Path -LiteralPath (Join-Path $data 'save/rfvp_global.bin'))) {
+    & (Join-Path $PSScriptRoot 'Import-Progress.ps1') $source.FullName $data $bytes
 }
-Write-Output $dest
-if (!$PrepareOnly) {
-    Start-Process -FilePath (Join-Path $PSScriptRoot 'FVP-Player.exe') -WorkingDirectory $dest -ArgumentList @('--project-dir',('"{0}"' -f $dest),'--nls',$Encoding,'--system-font','--text-hidpi','true')
+if($PrepareOnly){return ,$bytes}
+$player=Join-Path $PSScriptRoot 'FVP-Player.exe'
+$start=New-Object Diagnostics.ProcessStartInfo
+$start.FileName=$player
+$start.WorkingDirectory=$source.FullName
+$start.UseShellExecute=$false
+$start.RedirectStandardInput=$true
+$start.Arguments='--project-dir "'+$source.FullName+'" --nls '+$Encoding+' --system-font --text-hidpi true'
+$start.EnvironmentVariables['FAVORITE_HD_DIRECT']='1'
+if($scriptFile.BaseName -eq 'HoshimemoEH_HD'){
+    $start.EnvironmentVariables['FAVORITE_HD_EH_MARKER']=Join-Path $PSScriptRoot 'eh-gallery-marker.nvsg'
 }
 
-
-
-
-
+$process=[Diagnostics.Process]::Start($start)
+try {
+    $pipe=$process.StandardInput.BaseStream
+    $pipe.Write($bytes,0,$bytes.Length)
+    $pipe.Close()
+    if($process.WaitForExit(800) -and $process.ExitCode -ne 0){throw "Player exited with code $($process.ExitCode)"}
+} finally {$process.Dispose()}

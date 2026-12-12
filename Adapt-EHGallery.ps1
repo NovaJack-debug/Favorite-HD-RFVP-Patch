@@ -1,4 +1,4 @@
-param([byte[]]$Bytes, [string]$Destination)
+﻿param([byte[]]$Bytes)
 $ErrorActionPreference='Stop'
 # Album mode 6 enters here after the shared mode switch has cleared graph 2503.
 # Preserve the original setup call, then bind a transparent, unrendered marker.
@@ -16,7 +16,4 @@ $code.CopyTo($result,$table)
 [BitConverter]::GetBytes([int]($table+$code.Length)).CopyTo($result,0)
 $result[$entry]=6
 [BitConverter]::GetBytes([int]$table).CopyTo($result,$entry+1)
-$marker=Join-Path $Destination 'graph/a_bus_s1'
-[void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($marker))
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'eh-gallery-marker.nvsg') -Destination $marker -Force
 return ,$result
