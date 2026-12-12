@@ -1,14 +1,14 @@
 # Favorite HD RFVP Patch
 
-基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放与拖动、高清文字和文本回跳，支持高 DPI 窗口缩放和原版游戏图标。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》。本项目由 AI 编写。
+基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放、拖动与旋转、高清文字和文本回跳，支持高 DPI 窗口缩放和原版游戏图标。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》。本项目由 AI 编写。
 
 ## 下载与使用
 
-从 [1.02 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.02) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+从 [1.03 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.03) 下载主补丁 **Favorite-HD-RFVP-1.03-Windows-x64.zip**。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
 
 播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
 
-操作细节见[使用说明](使用说明.md)。官方鉴赏内滚轮缩放、中键拖动、Home 复位。LOG 点击台词回跳，F7 打开快照列表。
+操作细节见[使用说明](使用说明.md)。官方鉴赏内滚轮缩放、中键拖动、Q/E 旋转、Home 复位。LOG 点击台词回跳，F7 打开快照列表。
 
 ## 《五彩斑斓的世界 HD》实机对照
 
@@ -16,13 +16,17 @@
 
 ### 真红的立绘鉴赏
 
-在官方 ALBUM → BUSTSHOT MODE 中，原版默认显示近景。补丁使用普通距离的身体和配套表情。滚轮以指针为中心缩放，按住中键拖动，Home 恢复默认位置和大小。
+在官方 ALBUM → BUSTSHOT MODE 中，原版默认显示近景。补丁使用普通距离的身体和配套表情。滚轮以指针为中心缩放，按住中键拖动。将鼠标放在旋转中心，按 **Q** 逆时针或 **E** 顺时针旋转，每次 5°。长按可连续旋转，**Home** 恢复位置、大小和角度。
 
 | 原版 · 默认近景 | RFVP · 默认距离 |
 | --- | --- |
 | ![原版真红](docs/iroseka/original-gallery.png) | ![补丁版真红](docs/iroseka/patched-gallery.png) |
 | **滚轮缩小，查看全身** | **中键向左拖动，菜单留在原位** |
 | ![缩小后的真红](docs/iroseka/zoom.png) | ![向左移动后的真红](docs/iroseka/drag.png) |
+
+**1.03 实拍**　隐藏菜单后，将真红旋转到横向。背景保持水平。
+
+![旋转真红立绘](docs/iroseka/rotate.png)
 
 ### F7 文本回跳与高清文字
 
@@ -34,6 +38,10 @@
 | **原版正文** | **RFVP 回跳后 · 高清正文** |
 | ![原版文字](docs/iroseka/nat14.png) | ![高清文字](docs/iroseka/jumped.png) |
 
+**1.03 明亮背景实测**　上方为 1.02 的回跳对照。下图为 1.03 的开场对白，保留浅金色描边，并在外侧加入暗边与阴影。
+
+![白云背景上的台词](docs/iroseka/contrast.png)
+
 ### 自由调整窗口
 
 上方原版鉴赏画面为 1920×1080。下图将补丁窗口拖到 1024×768，真红和菜单保持比例，上下各留 96 像素黑边。黑边不响应点击和滚轮。F6 恢复默认窗口，F11 切换全屏。
@@ -43,6 +51,13 @@
 ## 存档兼容性
 
 原版手动存档不能直接在 RFVP 读取。已有原版通关进度时，可在首次启动前按[使用说明](使用说明.md#存档与卸载)导入全局进度。导入不会转换手动槽位或补建历史快照。原版和补丁各自保存进度。
+
+## 1.03 更新
+
+- 略微放大带描边的正文，在浅色字形周围增加细暗边与右下阴影，改善白云等明亮背景上的可读性。保留原有字距与换行规则。
+- 在官方立绘鉴赏中按 Q / E 围绕鼠标旋转人物。背景和菜单保持原位。
+- [五作全解锁包](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/download/1.03/Favorite-HD-Unlock-5-1.03.zip) 单独下载，正常游玩无需安装。退出游戏后，将 Unlock-HD.cmd 和 Unlock-HD 文件夹解压到游戏 HCB 旁。运行 Unlock-HD.cmd，选 1 备份并安装，选 2 恢复。
+- 解锁包替换 RFVP 全局进度，包括已读记录和部分设置。手动档、回跳历史和原版存档保留。部分作品的 OP 条目可能仍需在补丁内播放一次。[使用说明](unlock/说明.txt)
 
 ## 1.02 更新
 
@@ -55,7 +70,7 @@
 
 main 和 Release 提供三合一版本。独立源码分支为 [gallery-zoom](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/gallery-zoom)、[hd-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/hd-text)、[text-rewind](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/text-rewind)、[window-icons](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/window-icons)。
 
-- [立绘鉴赏缩放与拖动的实现原理](docs/gallery-zoom.md)
+- [立绘鉴赏缩放、拖动与旋转的实现原理](docs/gallery-zoom.md)
 - [高清文字与系统字体的实现原理](docs/hd-text.md)
 - [LOG、F7 与跨启动文本回跳的实现原理](docs/text-rewind.md)
 - [窗口缩放、黑边过滤与任务栏图标的实现原理](docs/window-icons.md)

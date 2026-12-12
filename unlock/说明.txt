@@ -1,0 +1,10 @@
+﻿FAVORITE HD · RFVP 五作通关解锁包
+适用于《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》。
+
+退出游戏，把 Unlock-HD.cmd 和 Unlock-HD 文件夹一起解压到 Favorite-HD.exe 旁，双击 Unlock-HD.cmd。
+1 备份并安装对应作品的通关全局进度。启动 Favorite-HD.exe 后从 ALBUM 进入鉴赏。EH 的立绘入口是 BACK 下方的发光横线。
+2 恢复安装前的全局进度。若此前没有全局存档，将恢复到未创建状态。解锁期间的全局进度会保留为 rfvp_global.bin.unlocked- 开头的文件。
+
+仅操作 Favorite-HD-Data/save/rfvp_global.bin，已有文件备份为 rfvp_global.bin.before-unlock。请保留备份。
+全局进度包含已读、鉴赏和部分设置。此工具不改动原版 save、RFVP 手动槽位和回跳历史，不能转换原版手动槽位。
+使用已有通关档转换。个别项目仍可能有播放条件。《五彩斑斓的世界 HD》实测立绘鉴赏已开放，若 MOVIE MODE 显示问号，请在补丁内播放 OP 后再检查。

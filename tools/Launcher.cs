@@ -10,7 +10,7 @@ internal static class Launcher
     {
         if (args.Length == 1 && args[0] == "--version")
         {
-            Console.WriteLine("1.02");
+            Console.WriteLine("1.03");
             return 0;
         }
         try
