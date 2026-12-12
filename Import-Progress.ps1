@@ -1,7 +1,7 @@
-﻿param([string]$Source,[string]$Destination,[string]$Hcb)
+﻿param([string]$Source,[string]$Destination,[byte[]]$code)
 $ErrorActionPreference='Stop'
 $native=[IO.File]::ReadAllBytes((Join-Path $Source 'save/save.bin'))
-$code=[IO.File]::ReadAllBytes($Hcb)
+
 $desc=[BitConverter]::ToInt32($code,0)
 $first=[BitConverter]::ToUInt16($code,$desc+4)
 $count=[BitConverter]::ToUInt16($code,$desc+6)
