@@ -1,5 +1,4 @@
-﻿param([string]$FontDir)
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $folders=@("$env:WINDIR\Fonts","$env:LOCALAPPDATA\Microsoft\Windows\Fonts")
 $paths=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 foreach($folder in $folders){
@@ -39,27 +38,33 @@ foreach($path in ($paths|Sort-Object)){
         if(!$old -or $face.Priority -lt $old.Face.Priority){$families[$face.Family]=@{Face=$face;Id=$id}}
     }
 }
-$keep=@{}
-foreach($item in $families.Values){
+$files=New-Object 'Collections.Generic.List[string]'
+foreach($name in 'simhei.ttf','msyh.ttc','simsun.ttc'){
+    $file=Join-Path "$env:WINDIR\Fonts" $name
+    if([IO.File]::Exists($file)){$files.Add($file)}
+}
+foreach($item in ($families.Values | Sort-Object Id, @{Expression={$_.Face.Index}})){
     $face=[FvpSystemFace]$item.Face
-    $ext=if($face.Index -gt 0){'.ttf'}else{[IO.Path]::GetExtension($face.Path)}
-    $name="zz-fvp-$($item.Id)-$($face.Index)$ext"
-    # The three original menu entries keep their filenames for existing saves.
-    if($face.Index -eq 0 -and $face.Path -in @("$env:WINDIR\Fonts\msyh.ttc","$env:WINDIR\Fonts\simsun.ttc","$env:WINDIR\Fonts\simhei.ttf")){continue}
-    $keep[$name]=$true
-    $dest=Join-Path $FontDir $name
-    if([IO.File]::Exists($dest)){continue}
-    $cached=Join-Path $cache $name
+    if($face.Index -eq 0){
+        if($face.Path -notin $files){$files.Add($face.Path)}
+        continue
+    }
+    $cached=Join-Path $cache "$($item.Id)-$($face.Index).ttf"
     if(![IO.File]::Exists($cached)){
         $tmp="$cached.$PID.tmp"
         try{$face.Export($tmp);try{[IO.File]::Move($tmp,$cached)}catch{if(![IO.File]::Exists($cached)){throw}}}
         finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
     }
-    try{New-Item -ItemType HardLink -Path $dest -Target $cached -ErrorAction Stop|Out-Null}
-    catch{if(![IO.File]::Exists($dest)){[IO.File]::Copy($cached,$dest)}}
+    $files.Add($cached)
 }
-foreach($file in (Get-ChildItem -LiteralPath $FontDir -File -Filter 'zz-fvp-*')){
-    if($file.Name -match '^zz-fvp-[0-9A-F]{24}-\d+\.(ttf|otf|ttc)$' -and !$keep.ContainsKey($file.Name)){[IO.File]::Delete($file.FullName)}
+$list=[Text.Encoding]::UTF8.GetBytes(($files -join [Environment]::NewLine))
+$key=[BitConverter]::ToString($hash.ComputeHash($list)).Replace('-','')
+$manifest=Join-Path $cache "$key.txt"
+if(![IO.File]::Exists($manifest)){
+    $tmp="$manifest.$PID.tmp"
+    try {
+        [IO.File]::WriteAllBytes($tmp,$list)
+        try{[IO.File]::Move($tmp,$manifest)}catch{if(![IO.File]::Exists($manifest)){throw}}
+    } finally {if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
 }
-Write-Host "系统字体：$($families.Count) 个字体家族，检查了 $($paths.Count) 个字体文件。"
-
+return $manifest

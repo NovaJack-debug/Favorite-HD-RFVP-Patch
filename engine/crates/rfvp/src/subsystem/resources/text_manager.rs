@@ -860,6 +860,14 @@ impl FontEnumerator {
             );
         }
 
+        #[cfg(windows)]
+        if let Some(list) = std::env::var_os("FAVORITE_HD_FONTS") {
+            for file in fs::read_to_string(list)?.lines() {
+                if let Ok(Some(font)) = load_font_file(Path::new(file)) {
+                    self.fonts.push(font);
+                }
+            }
+        }
         if self.system_fallback_enabled {
             self.init_system_fallback_fonts();
         }

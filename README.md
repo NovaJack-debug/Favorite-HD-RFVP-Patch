@@ -4,7 +4,9 @@
 
 ## 下载与使用
 
-从 [1.00 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.00) 下载 Windows x64 三合一压缩包。完整解压到独立的可写目录，双击 Favorite-HD.exe 或 Start.cmd，选择包含 HCB 的游戏目录。运行补丁需要自备游戏。启动器在补丁目录内创建独立副本和存档。运行发行版无需安装 Python。
+从 [1.01 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.01) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+
+播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
 
 操作细节见[使用说明](使用说明.md)。官方鉴赏内滚轮缩放、中键拖动、Home 复位。LOG 点击台词回跳，F7 打开快照列表。
 
@@ -26,7 +28,7 @@ main 和 Release 提供三合一版本。独立源码分支为 [gallery-zoom](ht
 python fix-fonts.py --source 原字体目录 构建副本/crates/rfvp/src/subsystem/resources/fonts
 ```
 
-在引擎构建副本根目录运行 `cargo build --release --locked -p rfvp --bin rfvp --target x86_64-pc-windows-gnu`。将产出的 rfvp.exe 复制到 Start.cmd 同目录，命名为 FVP-Player.exe。双击 Start.cmd 即可运行当前分支。图形启动器可用 Windows 自带的 .NET Framework C# 编译器构建。
+在引擎构建副本根目录运行 `cargo build --release --locked -p rfvp --bin rfvp --target x86_64-pc-windows-gnu`。在游戏目录下新建 Favorite-HD 文件夹，将产出的 rfvp.exe 命名为 FVP-Player.exe 放入其中，并放入本分支根目录的所有 PS1、JSON、NVSG 和 CS 文件。把 Start.cmd 和编译生成的 Favorite-HD.exe 放到 HCB 旁。图形启动器可用 Windows 自带的 .NET Framework C# 编译器构建。
 
 ```bat
 "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /out:Favorite-HD.exe tools\Launcher.cs
@@ -47,3 +49,4 @@ python fix-fonts.py --source 原字体目录 构建副本/crates/rfvp/src/subsys
 - [FVP 文本回跳补丁](https://github.com/NovaJack-debug/fvp-text-jump)
 
 [返回 FVP 补丁项目导航](https://github.com/NovaJack-debug/FVP-Project-Hub)
+

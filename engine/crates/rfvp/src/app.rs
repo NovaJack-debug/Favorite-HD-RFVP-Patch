@@ -2266,7 +2266,7 @@ impl AppBuilder {
         #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
         if crate::hd_rewind::detect(&self.parser) {
             self.world.save_manager.sakura_text_jump = true;
-            self.world.save_manager.history_dir = Some(crate::utils::file::app_base_path().get_path().join("rewind-history"));
+            self.world.save_manager.history_dir = Some(crate::utils::file::desktop_save_root().join("rewind-history"));
         }
         self.world
             .save_manager
