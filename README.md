@@ -1,18 +1,20 @@
 # Favorite HD RFVP Patch
 
-基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放与拖动。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》。本项目由 AI 编写。
+基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放、拖动与旋转。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》。本项目由 AI 编写。
 
 ## 下载与使用
 
-从 [1.01 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.01) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+从 [1.03 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.03) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
 
 播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
+
+在官方立绘鉴赏中将鼠标放到旋转中心，按 Q 逆时针或 E 顺时针旋转，每次 5°。滚轮缩放，中键拖动，Home 恢复角度、位置和大小。
 
 ## 分支与技术文档
 
 main 和 Release 提供三合一版本。独立源码分支为 [gallery-zoom](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/gallery-zoom)、[hd-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/hd-text)、[text-rewind](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/text-rewind)。
 
-- [立绘鉴赏缩放与拖动的实现原理](docs/gallery-zoom.md)
+- [立绘鉴赏缩放、拖动与旋转的实现原理](docs/gallery-zoom.md)
 
 ## 构建当前分支
 
