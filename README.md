@@ -4,9 +4,11 @@
 
 ## 下载与使用
 
-从 [1.01 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.01) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+从 [1.03 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.03) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
 
 播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
+
+1.03 略微放大带描边的正文，并为浅色字形增加暗边和右下阴影。逻辑字距和换行规则保持不变。
 
 ## 分支与技术文档
 
