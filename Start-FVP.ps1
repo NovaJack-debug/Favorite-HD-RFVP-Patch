@@ -11,6 +11,10 @@ $scripts=@(Get-ChildItem -LiteralPath $source.FullName -Force -File -Filter '*.h
 if ($scripts.Count -ne 1) { throw 'Expected one main HCB script.' }
 $scriptFile=$scripts[0]
 $translation=Join-Path $source.FullName ('.'+$scriptFile.Name)
+$astral=@{WhiteEternity='WhiteEternity-CN.chb';AstralAirFinale='AstralAir_FHD_Finale-CN.chb'}
+if($astral.ContainsKey($scriptFile.BaseName)){
+    $translation=Join-Path $source.FullName $astral[$scriptFile.BaseName]
+}
 if ($Encoding -eq 'auto') {
     $Encoding=if(Test-Path -LiteralPath $translation){'gbk'}else{'sjis'}
 }
@@ -62,6 +66,8 @@ $start.EnvironmentVariables['FAVORITE_HD_DIRECT']='1'
 # The trilogy's HCB omits the _HD suffix used by its original executable.
 $gameName=$scriptFile.BaseName
 if($gameName -in 'iroseka','irohika','akaseka'){$gameName+='_HD'}
+if($gameName -eq 'WhiteEternity'){$gameName='WhiteEternity_FHD'}
+if($gameName -eq 'AstralAirFinale'){$gameName='AstralAir_FHD_Finale'}
 $originalExe=Join-Path $source.FullName ($gameName+'.exe')
 if([IO.File]::Exists($originalExe)){
     $start.EnvironmentVariables['FAVORITE_HD_ICON']=$originalExe

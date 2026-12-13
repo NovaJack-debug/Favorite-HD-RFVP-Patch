@@ -1,6 +1,6 @@
 # window-icons · RFVP 窗口与原版图标
 
-该分支独立实现五部 FAVORITE HD 作品的窗口缩放与图标显示。[实现原理及测试步骤](docs/window-icons.md) · [完整补丁](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.02)
+该分支独立实现七部 FAVORITE HD 作品的窗口缩放与图标显示。[实现原理及测试步骤](docs/window-icons.md) · [完整补丁](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.04)
 
 - 拖动边框自由缩放，F6 恢复 1920×1080 客户区并居中。桌面空间不足时自动等比缩小，无需设置高 DPI 替代。F11 切换全屏并保留自定义窗口大小。
 - 缩放保持游戏内部渲染分辨率。非 16∶9 窗口的黑边不响应点击和滚轮。
@@ -30,4 +30,3 @@
 - [FVP 文本回跳补丁](https://github.com/NovaJack-debug/fvp-text-jump)
 
 [返回 FVP 补丁项目导航](https://github.com/NovaJack-debug/FVP-Project-Hub)
-
