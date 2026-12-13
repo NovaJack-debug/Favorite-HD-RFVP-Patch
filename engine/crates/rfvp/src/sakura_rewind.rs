@@ -24,6 +24,17 @@ mod archive;
 #[path = "sakura_rewind_store.rs"]
 mod store;
 
+// A voice may outlive its line. Only replay it when it belongs to the
+// target row. HD scripts pad numeric voice filenames to different widths.
+fn stale_voice(path: &str, target: Option<i32>) -> bool {
+    let Some((dir, file)) = path.split_once(['/', '\\']) else { return false };
+    if !["voice", "voice2", "voice_sv"].iter().any(|d| dir.eq_ignore_ascii_case(d)) {
+        return false;
+    }
+    let stem = file.split('.').next().unwrap_or_default();
+    target.is_none() || stem.parse::<i32>().ok() != target
+}
+
 fn table_value(globals: &crate::script::global::Global, table: u16, key: u32) -> Option<i32> {
     match globals.get(table)? {
         Variant::Table(t) => t.get(key)?.as_int(),
@@ -202,8 +213,19 @@ impl History {
         }
         anyhow::ensure!(decoded.len() as u64 <= MAX_RAW, "oversized rewind snapshot");
         let bytes = decoded.as_slice();
-        let Some(state) = try_decode_state_chunk_v1(bytes)? else { return Ok(false) };
+        let Some(mut state) = try_decode_state_chunk_v1(bytes)? else { return Ok(false) };
         let Some((camera, extra)) = read_sakura_state(bytes)? else { return Ok(false) };
+        // Filter before apply starts the audio backend, including for legacy points.
+        if crate::hd_rewind::game().is_some() {
+            let target = extra.history.current_voice();
+            let stale = |path: &str| stale_voice(path, target);
+            for slot in &mut state.audio.bgm.slots {
+                if slot.path.as_deref().is_some_and(stale) { slot.playing = false; }
+            }
+            for slot in &mut state.audio.se.slots {
+                if slot.path.as_deref().is_some_and(stale) { slot.playing = false; }
+            }
+        }
         state.apply(game, tm)?;
         {
             let mut globals = GLOBAL.lock().unwrap();
@@ -228,6 +250,18 @@ impl History {
 mod tests {
     use super::*;
     use crate::script::Table;
+
+    #[test]
+    fn stale_voice_matches_only_the_target_line() {
+        for path in ["voice/0600330", "voice2/000600330", "VOICE_SV\\600330.ogg"] {
+            assert!(stale_voice(path, None));
+            assert!(stale_voice(path, Some(600320)));
+            assert!(!stale_voice(path, Some(600330)));
+        }
+        for path in ["BGM2/27", "se_env/012", "se_sys/001"] {
+            assert!(!stale_voice(path, None));
+        }
+    }
 
     #[test]
     fn log_click_restores_the_selected_occurrence_and_truncates_the_future() {
@@ -388,6 +422,31 @@ mod tests {
         camera.exec_v3d_update(&game.motion_manager.prim_manager, false, 375);
         let expected_camera = camera.debug_dump();
         game.motion_manager.restore_camera(camera.clone());
+        // Keep the previous voice playing across a silent line, as when advancing quickly.
+        use crate::host_api::{AudioParams, AudioStreamId};
+        use crate::rfvp_audio::{AudioBackend, AudioManager, SoundSource, Tween};
+        use crate::subsystem::resources::vfs::Vfs;
+        #[derive(Default)]
+        struct Playback(std::sync::Mutex<HashSet<u32>>);
+        impl AudioBackend for Playback {
+            fn load(&self, _: AudioStreamId, _: &SoundSource, _: &Vfs) -> Result<()> { Ok(()) }
+            fn unload(&self, id: AudioStreamId) { self.stop(id, Tween::default()); }
+            fn play(&self, id: AudioStreamId, _: AudioParams, _: Tween, _: &Vfs) -> Result<()> {
+                self.0.lock().unwrap().insert(id.0);
+                Ok(())
+            }
+            fn set_params(&self, _: AudioStreamId, _: AudioParams, _: Tween) {}
+            fn stop(&self, id: AudioStreamId, _: Tween) { self.0.lock().unwrap().remove(&id.0); }
+            fn is_playing(&self, id: AudioStreamId) -> bool { self.0.lock().unwrap().contains(&id.0) }
+            fn set_master_volume(&self, _: f32) {}
+        }
+        let audio = AudioManager::with_backend(Box::<Playback>::default());
+        game.bgm_player = crate::audio_player::BgmPlayer::new(std::sync::Arc::new(audio));
+        for (slot, path) in [(1, "BGM2/27"), (3, "voice/0600330")] {
+            game.bgm_player.load_named(slot, path, &game.vfs).unwrap();
+            game.bgm_player.play(slot, slot == 1, 1.0, 0.5, Tween::default(), &game.vfs).unwrap();
+        }
+        game.history_manager.set_voice(600330);
         for (i, label) in ["previous", "recent"].into_iter().enumerate() {
             game.history_manager.set_content(label.into());
             tm.thread_start(0, profile.rows[i] as u32);
@@ -440,9 +499,14 @@ mod tests {
             assert_eq!(voice_row(&game), None);
         }
         assert!(history.before_opcode(0, &mut game, &mut tm).unwrap());
+        assert!(game.bgm_player.is_playing(1));
+        assert!(!game.bgm_player.is_playing(3), "stale voice replayed on silent LOG row");
         assert_eq!(game.history_manager.current_content(), Some("recent"));
         assert_eq!(game.motion_manager.camera_snapshot().debug_dump(), expected_camera);
         assert_eq!(snapshot_codec::encode(&game.motion_manager.prim_manager.capture_snapshot_v1()).unwrap(), expected_scene);
+        // F7 uses the same restore entry point. A matching voice still plays.
+        assert!(history.restore(1, &mut game, &mut tm).unwrap());
+        assert!(game.bgm_player.is_playing(3));
     }
 
     #[test]
