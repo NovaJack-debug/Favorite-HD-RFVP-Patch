@@ -1,6 +1,8 @@
 ﻿param([byte[]]$Bytes, [string]$GameName)
 # These offsets address original HD opcodes, which the staging step preserves.
 $profiles=@{
+ WhiteEternity=@(0x415cd,0xa7ab1,0xaaca8)
+ AstralAirFinale=@(0x5a85f,0xc5c47,0xc8dee)
  Hoshimemo_HD=@(0x37c4d,0x87d91,0x8b11e)
  HoshimemoEH_HD=@(0x42917,0x8d913,0x90c8a)
  irohika=@(0x2cb4c,0x8143d,0x845dd)
@@ -41,4 +43,3 @@ $shutdown.CopyTo($result,$table)
 $result[$exit]=6
 [BitConverter]::GetBytes([int]$table).CopyTo($result,$exit+1)
 return ,$result
-
