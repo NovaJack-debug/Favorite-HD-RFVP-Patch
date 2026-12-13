@@ -1,7 +1,7 @@
 use crate::script::parser::Parser;
 use std::sync::OnceLock;
 
-// Layouts from the five HD scripts. Check the opcodes at each hook before enabling it.
+// Layouts from the HD scripts. Check the opcodes at each hook before enabling it.
 pub(crate) struct Hd {
     pub rows: [usize; 2], pub commit: usize, pub capture: [usize; 2],
     pub first: usize, pub click: usize, pub selected: u16, pub skip: u16,
@@ -10,6 +10,8 @@ static GAME: OnceLock<Hd> = OnceLock::new();
 pub(crate) fn game() -> Option<&'static Hd> { GAME.get() }
 pub(crate) fn detect(parser: &Parser) -> bool {
     for (rows, commit, capture, first, click, selected, skip) in [
+        ([0x5c3f7,0x5c588],0x5c930,[0x5cb76,0x5cc52],0x9f6c8,0x9f9e1,0x4d3,125),
+        ([0x728ad,0x72a3e],0x72de6,[0x7302c,0x73108],0xbd8bf,0xbdbd8,0x517,125),
         ([0x4f531,0x4f6c2],0x4fa28,[0x4fc67,0x4fd48],0x805cc,0x808e5,976,119),
         ([0x549ab,0x54b3c],0x54ea2,[0x550e1,0x551c2],0x8614d,0x86466,977,119),
         ([0x3a3f6,0x3a587],0x3a8ed,[0x3ab33,0x3ac14],0x69162,0x6947b,918,124),

@@ -11,6 +11,10 @@ $scripts=@(Get-ChildItem -LiteralPath $source.FullName -Force -File -Filter '*.h
 if ($scripts.Count -ne 1) { throw 'Expected one main HCB script.' }
 $scriptFile=$scripts[0]
 $translation=Join-Path $source.FullName ('.'+$scriptFile.Name)
+$astral=@{WhiteEternity='WhiteEternity-CN.chb';AstralAirFinale='AstralAir_FHD_Finale-CN.chb'}
+if($astral.ContainsKey($scriptFile.BaseName)){
+    $translation=Join-Path $source.FullName $astral[$scriptFile.BaseName]
+}
 if ($Encoding -eq 'auto') {
     $Encoding=if(Test-Path -LiteralPath $translation){'gbk'}else{'sjis'}
 }
