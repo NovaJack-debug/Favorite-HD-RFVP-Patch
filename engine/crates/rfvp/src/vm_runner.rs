@@ -107,6 +107,8 @@ impl VmRunner {
             }
         }
         #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
+        self.rewind.poll_compression(game);
+        #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
         if self.waiting_for_jump_input {
             // Leave the restored line on screen until a new input. The renderer still
             // animates the scene and text while the script is waiting here.

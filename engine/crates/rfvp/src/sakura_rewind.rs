@@ -8,8 +8,97 @@ use crate::subsystem::{resources::thread_manager::ThreadManager, save_state::*, 
 
 const BUDGET: usize = 32 * 1024 * 1024;
 
+use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc, atomic::{AtomicBool, AtomicUsize, Ordering}};
+
+type Blocks = Vec<Arc<Vec<u8>>>;
+const QUEUE_LIMIT: usize = 40 * 1024 * 1024;
+static QUEUED: AtomicUsize = AtomicUsize::new(0);
+
 #[derive(Debug)]
-struct Point { blocks: Vec<std::sync::Arc<Vec<u8>>>, label: String }
+struct Raw { bytes: Vec<u8>, reserved: usize }
+
+impl Drop for Raw {
+    fn drop(&mut self) {
+        QUEUED.fetch_sub(self.reserved, Ordering::Relaxed);
+    }
+}
+
+#[derive(Debug)]
+struct Point {
+    label: String,
+    blocks: OnceLock<Result<Blocks, String>>,
+    raw: Mutex<Option<Arc<Raw>>>,
+}
+
+impl Point {
+    fn loaded(blocks: Blocks, label: String) -> Self {
+        Self { label, blocks: OnceLock::from(Ok(blocks)), raw: Mutex::new(None) }
+    }
+
+    fn raw(&self) -> Option<Arc<Raw>> {
+        self.raw.lock().unwrap().clone()
+    }
+
+    fn compress(&self, previous: Option<&Point>) -> Result<&Blocks> {
+        let result = self.blocks.get_or_init(|| {
+            let raw = self.raw().expect("unpacked rewind point");
+            let prev = previous.and_then(|p| p.blocks.get()).and_then(|b| b.as_ref().ok());
+            Self::encode(&raw.bytes, prev).map_err(|e| e.to_string())
+        });
+        // Publish the blocks before releasing the raw buffer. A concurrent
+        // restore can always read one of the two without waiting for zlib.
+        if result.is_ok() { self.raw.lock().unwrap().take(); }
+        result.as_ref().map_err(|e| anyhow::anyhow!("{e}"))
+    }
+
+    fn encode(bytes: &[u8], previous: Option<&Blocks>) -> Result<Blocks> {
+        let mut pool: HashSet<Arc<Vec<u8>>> = previous.into_iter().flatten().cloned().collect();
+        let mut blocks = Vec::new();
+        let mut start = 0;
+        let mut hash = 0u32;
+        for (i, &byte) in bytes.iter().enumerate() {
+            // Content-defined boundaries resynchronize after variable-length text or VM stacks.
+            hash = hash.wrapping_shl(1).wrapping_add((byte as u32 + 1).wrapping_mul(0x9e3779b1));
+            let len = i + 1 - start;
+            if i + 1 < bytes.len() && len < 32768 && (len < 4096 || hash & 8191 != 0) { continue; }
+            let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+            encoder.write_all(&bytes[start..=i])?;
+            let compressed = encoder.finish()?;
+            let block = pool.get(&compressed).cloned().unwrap_or_else(|| {
+                let block = Arc::new(compressed);
+                pool.insert(block.clone());
+                block
+            });
+            blocks.push(block);
+            start = i + 1;
+            hash = 0;
+        }
+        Ok(blocks)
+    }
+}
+
+struct Job {
+    point: Weak<Point>,
+    previous: Weak<Point>,
+    changed: Arc<AtomicBool>,
+}
+
+fn worker() -> Option<&'static mpsc::SyncSender<Job>> {
+    static WORKER: OnceLock<Option<mpsc::SyncSender<Job>>> = OnceLock::new();
+    WORKER.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<Job>(128);
+        std::thread::Builder::new().name("rewind-zlib".into()).spawn(move || {
+            for job in rx {
+                if let Some(point) = job.point.upgrade() {
+                    if let Err(e) = point.compress(job.previous.upgrade().as_deref()) {
+                        log::warn!("compress rewind: {e}");
+                    }
+                    job.changed.store(true, Ordering::Release);
+                }
+            }
+        }).ok().map(|_| tx)
+    }).as_ref()
+}
 
 #[derive(Debug, Default, Clone)]
 pub(crate) struct History {
@@ -17,6 +106,7 @@ pub(crate) struct History {
     rows: VecDeque<Option<std::sync::Arc<Point>>>,
     current: Option<std::sync::Arc<Point>>,
     pending: bool,
+    changed: Arc<AtomicBool>,
 }
 
 #[path = "sakura_rewind_archive.rs"]
@@ -62,43 +152,64 @@ fn dialogue_age(row: u32) -> Option<usize> {
     usize::try_from(table_value(&globals, crate::hd_rewind::game().map_or(1324, |g| g.selected+8), slot)?).ok()
 }
 impl History {
-    fn record(&mut self, bytes: &[u8], label: String) -> Result<()> {
-        use std::sync::Arc;
-        let mut pool: HashSet<Arc<Vec<u8>>> = self.rows.iter().flatten().next()
-            .map(|p| p.blocks.iter().cloned().collect()).unwrap_or_default();
-        let mut blocks = Vec::new();
-        let mut start = 0;
-        let mut hash = 0u32;
-        for (i, &byte) in bytes.iter().enumerate() {
-            // Content-defined boundaries resynchronize after variable-length text or VM stacks.
-            hash = hash.wrapping_shl(1).wrapping_add((byte as u32 + 1).wrapping_mul(0x9e3779b1));
-            let len = i + 1 - start;
-            if i + 1 < bytes.len() && len < 32768 && (len < 4096 || hash & 8191 != 0) { continue; }
-            let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
-            encoder.write_all(&bytes[start..=i])?;
-            let compressed = encoder.finish()?;
-            let block = pool.get(&compressed).cloned().unwrap_or_else(|| {
-                let block = Arc::new(compressed);
-                pool.insert(block.clone());
-                block
-            });
-            blocks.push(block);
-            start = i + 1;
-            hash = 0;
+    fn record(&mut self, bytes: Vec<u8>, label: String) -> Result<()> {
+        let previous = self.rows.iter().flatten().next();
+        let len = bytes.capacity();
+        let reserved = QUEUED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+            v.checked_add(len).filter(|&sum| sum <= QUEUE_LIMIT)
+        }).is_ok();
+        let raw = Raw { bytes, reserved: if reserved { len } else { 0 } };
+        let point = Arc::new(Point {
+            label, blocks: OnceLock::new(), raw: Mutex::new(Some(Arc::new(raw))),
+        });
+        let job = Job {
+            point: Arc::downgrade(&point),
+            previous: previous.map(Arc::downgrade).unwrap_or_default(),
+            changed: self.changed.clone(),
+        };
+        // Overload or thread creation failure: keep the line, apply backpressure.
+        if !reserved || !worker().is_some_and(|tx| tx.try_send(job).is_ok()) {
+            point.compress(previous.map(Arc::as_ref))?;
+            self.changed.store(true, Ordering::Release);
         }
-        self.current = Some(Arc::new(Point { blocks, label }));
+        self.current = Some(point);
+        Ok(())
+    }
+
+    // Freeze the exact save generation. Finish pending work oldest first so
+    // adjacent points can reuse blocks even when saving immediately after skip.
+    fn settled(&self) -> Result<Self> {
+        let mut copy = self.clone();
+        let mut previous = None;
+        for point in copy.rows.iter().rev().chain(std::iter::once(&copy.current)).flatten() {
+            point.compress(previous)?;
+            previous = Some(point.as_ref());
+        }
+        copy.trim();
+        Ok(copy)
+    }
+
+    pub(super) fn poll_compression(&mut self, game: &mut GameData) {
+        if self.changed.swap(false, Ordering::AcqRel) && self.trim() {
+            self.refresh_menu(game);
+        }
+    }
+
+    fn trim(&mut self) -> bool {
+        let mut removed = false;
         let mut retained = 0;
         let mut seen = HashSet::new();
         for entry in std::iter::once(&mut self.current).chain(&mut self.rows) {
             let Some(point) = entry else { continue };
-            retained += point.label.len() + point.blocks.len() * std::mem::size_of::<Arc<Vec<u8>>>();
-            for block in &point.blocks {
+            let Some(Ok(blocks)) = point.blocks.get() else { continue };
+            retained += point.label.len() + blocks.len() * std::mem::size_of::<Arc<Vec<u8>>>();
+            for block in blocks {
                 if seen.insert(Arc::as_ptr(block)) { retained += block.len(); }
             }
-            if retained > BUDGET { *entry = None; }
+            if retained > BUDGET { *entry = None; removed = true; }
         }
         while matches!(self.rows.back(), Some(None)) { self.rows.pop_back(); }
-        Ok(())
+        removed
     }
     pub(super) fn refresh_menu(&self, game: &mut GameData) {
         let save = &mut game.save_manager;
@@ -198,21 +309,26 @@ impl History {
                 append_sakura_state(&mut bytes, &extension)?;
                 append_state_chunk_v1(&mut bytes, &state)?;
                 let text = game.history_manager.current_content().unwrap_or(game.save_manager.get_current_script_content());
-                self.record(&bytes, text.chars().take(88).collect())?;
+                self.record(bytes, text.chars().take(88).collect())?;
         Ok(())
     }
     pub(super) fn restore(&mut self, index: usize, game: &mut GameData, tm: &mut ThreadManager) -> Result<bool> {
         let point = if index == 0 { self.current.as_ref() } else {
             self.rows.get(index - 1).and_then(Option::as_ref)
         };
-        let Some(Point { blocks, .. }) = point.map(|p| p.as_ref()) else { return Ok(false) };
-        let mut decoded = Vec::new();
+        let Some(point) = point else { return Ok(false) };
         const MAX_RAW: u64 = 66 * 1024 * 1024;
-        for block in blocks {
-            ZlibDecoder::new(block.as_slice()).take(MAX_RAW + 1 - decoded.len() as u64).read_to_end(&mut decoded)?;
-        }
-        anyhow::ensure!(decoded.len() as u64 <= MAX_RAW, "oversized rewind snapshot");
-        let bytes = decoded.as_slice();
+        let raw = point.raw();
+        let mut decoded = Vec::new();
+        let bytes = if let Some(raw) = &raw {
+            raw.bytes.as_slice()
+        } else {
+            for block in point.compress(None)? {
+                ZlibDecoder::new(block.as_slice()).take(MAX_RAW + 1 - decoded.len() as u64).read_to_end(&mut decoded)?;
+            }
+            decoded.as_slice()
+        };
+        anyhow::ensure!(bytes.len() as u64 <= MAX_RAW, "oversized rewind snapshot");
         let Some(mut state) = try_decode_state_chunk_v1(bytes)? else { return Ok(false) };
         let Some((camera, extra)) = read_sakura_state(bytes)? else { return Ok(false) };
         // Filter before apply starts the audio backend, including for legacy points.
@@ -376,7 +492,7 @@ mod tests {
         let mut history = History::default();
         let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
         encoder.write_all(&bytes).unwrap();
-        history.current = Some(std::sync::Arc::new(Point { blocks: vec![std::sync::Arc::new(encoder.finish().unwrap())], label: String::new() }));
+        history.current = Some(std::sync::Arc::new(Point::loaded(vec![Arc::new(encoder.finish().unwrap())], String::new())));
         let mut different = game.motion_manager.camera_snapshot();
         different.set_v3d(999, -888, 770);
         game.motion_manager.restore_camera(different);
@@ -510,6 +626,51 @@ mod tests {
     }
 
     #[test]
+    fn pending_point_can_restore_then_finish_for_save() {
+        let mut game = GameData::default();
+        let mut tm = ThreadManager::new();
+        game.history_manager.set_content("queued".into());
+        let mut bytes = Vec::new();
+        let extra = snapshot_codec::encode(&SakuraStateRef {
+            camera: game.motion_manager.camera_snapshot(), history: &game.history_manager,
+            fades: game.motion_manager.capture_active_fades(),
+        }).unwrap();
+        append_sakura_state(&mut bytes, &extra).unwrap();
+        let state = SaveStateSnapshotV1::capture_with_vm(&mut game, tm.capture_snapshot_v1());
+        append_state_chunk_v1(&mut bytes, &state).unwrap();
+        // Deliberately leave the point unsubmitted, so the worker cannot win the race.
+        let point = Arc::new(Point { label: "queued".into(), blocks: OnceLock::new(),
+            raw: Mutex::new(Some(Arc::new(Raw { bytes, reserved: 0 }))) });
+        let mut history = History::default();
+        history.rows.push_front(Some(point.clone()));
+        let prepared = history.clone();
+        game.history_manager.set_content("later".into());
+        assert!(history.restore(1, &mut game, &mut tm).unwrap());
+        assert_eq!(game.history_manager.current_content(), Some("queued"));
+        assert!(point.blocks.get().is_none());
+        let mut saved = prepared.settled().unwrap();
+        assert!(point.raw().is_none());
+        assert!(saved.restore(1, &mut game, &mut tm).unwrap());
+        assert_eq!(game.history_manager.current_content(), Some("queued"));
+    }
+
+    #[test]
+    fn worker_completes_without_save_and_oversized_input_falls_back() {
+        let mut history = History::default();
+        history.record(vec![7; 4096], "worker".into()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !history.changed.load(Ordering::Acquire) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(history.current.as_ref().unwrap().raw().is_none());
+        let mut large = Vec::with_capacity(QUEUE_LIMIT + 1);
+        large.extend_from_slice(b"oversize");
+        history.record(large, "fallback".into()).unwrap();
+        assert!(history.current.as_ref().unwrap().raw().is_none());
+    }
+
+    #[test]
     fn long_session_shares_unchanged_scene_blocks() {
         // A changing prefix models the variable-sized LOG at the front of a snapshot.
         let mut seed = 0x12345678u32;
@@ -523,10 +684,10 @@ mod tests {
         for line in 0..40 {
             let mut state = vec![7; line + 1];
             state.extend_from_slice(&scene);
-            history.record(&state, line.to_string()).unwrap();
+            history.record(state, line.to_string()).unwrap();
             history.rows.push_front(history.current.take());
         }
-        assert_eq!(history.rows.iter().flatten().count(), 40);
+        assert_eq!(history.settled().unwrap().rows.iter().flatten().count(), 40);
     }
 
     #[test]

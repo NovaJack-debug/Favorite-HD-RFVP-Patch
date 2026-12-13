@@ -4,9 +4,11 @@
 
 ## 下载与使用
 
+1.06 加入后台快照压缩及 CONTINUE 自动、快速存档跨启动回跳。
+
 1.05 修复七作回跳至无配音台词时自动播放上一句语音的问题。
 
-从 [1.05 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.05) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+从 [1.06 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.06) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
 
 播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
 

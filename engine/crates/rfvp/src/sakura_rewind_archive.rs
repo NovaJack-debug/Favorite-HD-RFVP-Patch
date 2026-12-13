@@ -42,14 +42,15 @@ impl History {
         let start = old.map_or(end, |data| end - data.len() - FOOTER_LEN);
         let mut data = vec![self.pending as u8];
         let mut ids = std::collections::HashMap::<_, u32>::new();
-        for (index, point) in std::iter::once(&self.current).chain(&self.rows).enumerate().take(MAX_INDEX + 1) {
+        let ready = self.settled()?;
+        for (index, point) in std::iter::once(&ready.current).chain(&ready.rows).enumerate().take(MAX_INDEX + 1) {
             let Some(point) = point else { continue };
             let start_entry = data.len();
-            for n in [index, point.label.len(), point.blocks.len()] {
+            for n in [index, point.label.len(), point.compress(None)?.len()] {
                 data.extend_from_slice(&(n as u32).to_le_bytes());
             }
             data.extend_from_slice(point.label.as_bytes());
-            for block in &point.blocks {
+            for block in point.compress(None)? {
                 let next = ids.len() as u32;
                 match ids.entry(Arc::as_ptr(block)) {
                     std::collections::hash_map::Entry::Occupied(e) => {
@@ -110,7 +111,7 @@ impl History {
             } else {
                 blocks.push(Arc::new(take(&mut input, size)?.to_vec()));
             }
-            let point = Some(Arc::new(Point { blocks, label }));
+            let point = Some(Arc::new(Point::loaded(blocks, label)));
             if index == 0 { history.current = point; }
             else {
                 history.rows.resize(index, None);
@@ -138,7 +139,7 @@ mod tests {
         let mut history = History::default();
         let mut previous = original.clone();
         for label in ["first", "other"] {
-            history.current = Some(Arc::new(Point { label: label.into(), blocks: vec![Arc::new(vec![5; 8])] }));
+            history.current = Some(Arc::new(Point::loaded(vec![Arc::new(vec![5; 8])], label.into())));
             let saved = history.attach_to(&original).unwrap().unwrap();
             let replaced = history.attach_to(&previous).unwrap().unwrap();
             assert_eq!(saved, replaced);
@@ -157,6 +158,14 @@ mod tests {
         use crate::subsystem::{resources::thread_manager::ThreadManager, world::GameData, save_state::*};
         const CHILD: &str = "SAKURA_REWIND_ARCHIVE_TEST_CHILD";
         let child = std::env::var_os(CHILD);
+        let hd = std::env::var("FVP_TEST_CONTINUE_HCB").ok().map(|file| {
+            let script = crate::script::parser::Parser::new(file, Nls::GBK).unwrap();
+            assert!(crate::hd_rewind::detect(&script));
+            crate::hd_rewind::game().unwrap()
+        });
+        let slot = if hd.is_some() {
+            if std::env::var_os("FVP_TEST_QUICK").is_some() { 902 } else { 905 }
+        } else { 1 };
         let path = child.as_ref().map(std::path::PathBuf::from).unwrap_or_else(||
             std::env::temp_dir().join(format!("sakura-rewind-test-{}", std::process::id())));
         let mut game = GameData::default();
@@ -169,7 +178,10 @@ mod tests {
             let mut parser = crate::script::parser::Parser::default();
             parser.sys_desc_offset = 0x50000;
             parser.buffer = Arc::new(vec![0; parser.sys_desc_offset as usize]);
-            game.save_manager.request_load(1);
+            if let Ok(file) = std::env::var("FVP_TEST_CONTINUE_HCB") {
+                parser = crate::script::parser::Parser::new(file, Nls::GBK).unwrap();
+            }
+            game.save_manager.request_load(slot);
             runner.tick(&mut game, &mut parser, 16).unwrap();
             assert_eq!(game.save_manager.rewind_menu, vec![(1, "before save".into())]);
             game.save_manager.rewind_choice = Some((game.save_manager.rewind_revision, 1));
@@ -180,8 +192,9 @@ mod tests {
         std::fs::create_dir(&path).unwrap();
         let mut hist = History::default();
         game.history_manager.set_content("before save".into());
-        for pc in [0x4d06d, 0x4d8a8, 0x4d5a4] {
-            tm.thread_start(0, pc);
+        let events = hd.map_or([0x4d06d, 0x4d8a8, 0x4d5a4], |g| [g.rows[0], g.capture[1], g.commit]);
+        for pc in events {
+            tm.thread_start(0, pc as u32);
             hist.before_opcode(0, &mut game, &mut tm).unwrap();
         }
         game.history_manager.push();
@@ -191,15 +204,16 @@ mod tests {
             camera: game.motion_manager.camera_snapshot(), history: &game.history_manager,
             fades: game.motion_manager.capture_active_fades(),
         }).unwrap();
-        game.save_manager.asynchronously_save(1);
+        game.save_manager.asynchronously_save(slot);
         game.save_manager.finalize_save_write(Nls::ShiftJIS, 1, 1, &[0;4], Some(&state)).unwrap();
+        assert!(path.join(format!("rewind-history/{slot:03}.idx")).exists());
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "vm_runner::sakura_rewind::archive::tests::fresh_process_restores_the_saved_dialogue"])
             .env(CHILD, &path).status().unwrap();
         assert!(status.success());
-        std::fs::remove_file(path.join("save/rfvp_s001.bin")).unwrap();
+        std::fs::remove_file(path.join(format!("save/rfvp_s{slot:03}.bin"))).unwrap();
         std::fs::remove_dir(path.join("save")).unwrap();
-        History::forget(&path.join("rewind-history"), 1).unwrap();
+        History::forget(&path.join("rewind-history"), slot).unwrap();
         std::fs::remove_file(path.join("rewind-history/store.lock")).unwrap();
         std::fs::remove_dir(path.join("rewind-history")).unwrap();
         std::fs::remove_dir(path).unwrap();

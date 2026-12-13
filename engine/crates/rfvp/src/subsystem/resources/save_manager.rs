@@ -500,6 +500,16 @@ impl SaveManager {
         }
     }
 
+    #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
+    fn keeps_rewind(&self, slot: u32) -> bool {
+        // HD CONTINUE shows QUICK SAVE (902) and exit AUTO SAVE (905).
+        self.sakura_text_jump && if crate::hd_rewind::game().is_some() {
+            slot <= 799 || matches!(slot, 902 | 905)
+        } else {
+            slot <= 360
+        }
+    }
+
     pub fn copy_savedata(&mut self, src: u32, dst: u32) -> Result<()> {
         if src as usize >= SLOT_COUNT || dst as usize >= SLOT_COUNT {
             bail!("save slot out of range");
@@ -516,7 +526,7 @@ impl SaveManager {
                 .write(&to, &bytes)
                 .map_err(|err| anyhow!("write {to}: {err:?}"))?;
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-            if let Some(dir) = self.history_dir.as_deref().filter(|_| dst <= if crate::hd_rewind::game().is_some() {799} else {360} && src != dst) {
+            if let Some(dir) = self.history_dir.as_deref().filter(|_| self.keeps_rewind(dst) && src != dst) {
                 if let Err(e) = crate::vm_runner::sakura_rewind::History::for_slot(Some(dir), src, &bytes)
                     .and_then(|history| history.persist(dir, dst, &bytes)) { log::warn!("copy rewind history: {e}"); }
             }
@@ -745,7 +755,7 @@ impl SaveManager {
         let slot = self.current_save_slot;
         if let Some(storage) = self.storage() {
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-            let archived = if self.sakura_text_jump && slot <= if crate::hd_rewind::game().is_some() {799} else {360} {
+            let archived = if self.keeps_rewind(slot) {
                 if self.history_dir.is_some() { crate::vm_runner::sakura_rewind::History::strip_archive(bytes)? } else { self.prepared_rewind.attach_to(bytes)? }
             } else { None };
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
@@ -755,7 +765,7 @@ impl SaveManager {
                 .write(&path, bytes)
                 .map_err(|err| anyhow!("write {path}: {err:?}"))?;
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-            if let Some(dir) = self.history_dir.as_deref().filter(|_| slot <= if crate::hd_rewind::game().is_some() {799} else {360} && self.sakura_text_jump) {
+            if let Some(dir) = self.history_dir.as_deref().filter(|_| self.keeps_rewind(slot)) {
                 if let Err(err) = self.prepared_rewind.persist(dir, slot, bytes) {
                     log::warn!("slot {slot}: writing rewind history: {err}");
                 }
