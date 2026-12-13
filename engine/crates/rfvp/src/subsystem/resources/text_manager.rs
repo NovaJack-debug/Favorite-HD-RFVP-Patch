@@ -1857,6 +1857,7 @@ impl TextItem {
         main_slot: u8,
         ruby_slot: u8,
         item: &FontItem,
+        gap: i32,
     ) -> i32 {
         match item {
             FontItem::Font(ch) => {
@@ -1868,7 +1869,7 @@ impl TextItem {
                     *ch,
                     self.outline_size1,
                     self.shadow_distance,
-                ) + self.main_gap_x as i32
+                ) + gap
             }
             FontItem::RubyFont(ruby, base) => {
                 let mut base_adv = 0i32;
@@ -1881,7 +1882,7 @@ impl TextItem {
                         *ch,
                         self.outline_size1,
                         self.shadow_distance,
-                    ) + self.main_gap_x as i32;
+                    ) + gap;
                 }
                 if self.ruby_text_mode == 2 {
                     let mut ruby_adv = 0i32;
@@ -1910,7 +1911,7 @@ impl TextItem {
                     s,
                     self.outline_size1,
                     self.shadow_distance,
-                ) + self.main_gap_x as i32
+                ) + gap
             }
             FontItem::Wait(_) => 0,
         }
@@ -2674,6 +2675,18 @@ impl TextItem {
     }
 
     fn rasterize_full(&mut self, fonts: &FontEnumerator, gaiji: &GaijiManager) -> Result<()> {
+        // AstralAir main and Finale compress dialogue by five pixels, unlike LOG.
+        // Match the body surface, leaving menus, names and saved values alone.
+        #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
+        if (self.w, self.h, self.text_size1, self.main_gap_x) == (1024, 202, 42, -5)
+            && (self.outline_size1, self.shadow_distance, self.wrap_reserve_right) == (5, 5, 56)
+        {
+            return self.rasterize_with_gap(fonts, gaiji, 0, self.text_size1);
+        }
+        self.rasterize_with_gap(fonts, gaiji, self.main_gap_x as i32, self.text_size1)
+    }
+
+    fn rasterize_with_gap(&mut self, fonts: &FontEnumerator, gaiji: &GaijiManager, gap: i32, size: u8) -> Result<()> {
         if !self.loaded {
             return Ok(());
         }
@@ -2694,10 +2707,10 @@ impl TextItem {
 
         let render_scale = self.effective_render_scale();
 
-        let main_size = if self.text_size1 == 0 {
+        let main_size = if size == 0 {
             16.0
         } else {
-            self.text_size1 as f32
+            size as f32
         };
         let ruby_size = if self.text_size2 == 0 {
             (main_size * 0.6).max(8.0)
@@ -2789,6 +2802,7 @@ impl TextItem {
                         main_slot,
                         ruby_slot,
                         &item_for_measure,
+                        gap,
                     );
                     if self.should_wrap_before_item(pen_x, line_has_any, item_adv, None) {
                         pen_x = self.line_start_x as i32;
@@ -2822,7 +2836,7 @@ impl TextItem {
                             self.outline_size1,
                             self.shadow_distance,
                         );
-                        pen_x += adv + self.main_gap_x as i32;
+                        pen_x += adv + gap;
                     } else {
                         let mut unit_x = pen_x;
                         for ch in s.chars() {
@@ -2875,7 +2889,7 @@ impl TextItem {
                             ));
                             unit_x += logical_adv;
                         }
-                        pen_x = unit_x + self.main_gap_x as i32;
+                        pen_x = unit_x + gap;
                     }
                     queue_reveal_rect(
                         &mut reveal_queue,
@@ -2903,6 +2917,7 @@ impl TextItem {
                         main_slot,
                         ruby_slot,
                         &item_for_measure,
+                        gap,
                     );
                     if self.should_wrap_before_item(pen_x, line_has_any, item_adv, Some(ch)) {
                         pen_x = self.line_start_x as i32;
@@ -2912,7 +2927,7 @@ impl TextItem {
                     // `item_adv` was computed above with the same font, size and
                     // effects and already includes `main_gap_x`; reuse it instead
                     // of measuring (and re-rasterizing) the glyph a second time.
-                    let logical_adv = item_adv - self.main_gap_x as i32;
+                    let logical_adv = item_adv - gap;
                     let draw_x = Self::scale_pos_i32(pen_x, render_scale) - inset;
                     let draw_cell_top = Self::scale_pos_i32(pen_y, render_scale) - inset;
                     let draw_y = Self::baseline_from_cell_top(
@@ -2951,7 +2966,7 @@ impl TextItem {
                         draw_outline1,
                         draw_shadow,
                     );
-                    pen_x += logical_adv + self.main_gap_x as i32;
+                    pen_x += logical_adv + gap;
                     queue_reveal_rect(
                         &mut reveal_queue,
                         &mut total_required_units,
@@ -2971,6 +2986,7 @@ impl TextItem {
                         main_slot,
                         ruby_slot,
                         &item_for_measure,
+                        gap,
                     );
                     if self.should_wrap_before_item(
                         pen_x,
@@ -3034,8 +3050,8 @@ impl TextItem {
                             draw_outline1,
                             draw_shadow,
                         ));
-                        pen_x += logical_adv + self.main_gap_x as i32;
-                        base_total_adv += logical_adv + self.main_gap_x as i32;
+                        pen_x += logical_adv + gap;
+                        base_total_adv += logical_adv + gap;
                     }
 
                     let ruby_cell_top = pen_y - ruby_block_h;
@@ -3115,6 +3131,12 @@ impl TextItem {
             }
         }
 
+        // Keep LOG spacing on long pages. Only the current page can shrink.
+        // Retry before committing the reveal queue or the visible surface.
+        if gap != self.main_gap_x as i32 && size > 30 && pen_y + main_size as i32 > self.h as i32 {
+            drop(full_buffer);
+            return self.rasterize_with_gap(fonts, gaiji, gap, size - 4);
+        }
         self.total_chars = total_required_units.max(0) as usize;
         if self.speed == 0 {
             self.visible_chars = self.total_chars;
