@@ -12,4 +12,6 @@ Start-FVP.ps1 根据 HCB 文件名定位原版 EXE，通过 FAVORITE_HD_ICON 传
 
 任务栏会按应用身份分组。播放器通过 SHGetPropertyStoreForWindow 写入启动器路径、游戏名称和原版 EXE 的图标索引 0，最后设置每部作品独立的 AppUserModelID。这样 Explorer 可以直接从原游戏读取图标。无需启动原版 EXE，也不在发行包中分发游戏图标。原版程序缺失时仍可使用播放器默认图标。
 
+《星辰恋曲》的脚本与 EXE 名称不同。启动器将 WhiteEternity 映射到 WhiteEternity_FHD.exe，将 AstralAirFinale 映射到 AstralAir_FHD_Finale.exe。
+
 检查时应同时查看标题栏和实际任务栏按钮。单独读取 WM_GETICON 只能证明窗口持有正确的图标。

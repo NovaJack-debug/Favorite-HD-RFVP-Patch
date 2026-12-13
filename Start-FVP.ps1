@@ -11,6 +11,10 @@ $scripts=@(Get-ChildItem -LiteralPath $source.FullName -Force -File -Filter '*.h
 if ($scripts.Count -ne 1) { throw 'Expected one main HCB script.' }
 $scriptFile=$scripts[0]
 $translation=Join-Path $source.FullName ('.'+$scriptFile.Name)
+$astral=@{WhiteEternity='WhiteEternity-CN.chb';AstralAirFinale='AstralAir_FHD_Finale-CN.chb'}
+if($astral.ContainsKey($scriptFile.BaseName)){
+    $translation=Join-Path $source.FullName $astral[$scriptFile.BaseName]
+}
 if ($Encoding -eq 'auto') {
     $Encoding=if(Test-Path -LiteralPath $translation){'gbk'}else{'sjis'}
 }
@@ -51,6 +55,7 @@ $bytes=& (Join-Path $PSScriptRoot 'Adapt-TrilogyGallery.ps1') $bytes $scriptFile
 if($scriptFile.BaseName -eq 'HoshimemoEH_HD'){
     $bytes=& (Join-Path $PSScriptRoot 'Adapt-EHGallery.ps1') $bytes
 }
+$bytes=& (Join-Path $PSScriptRoot 'Adapt-AstralGallery.ps1') $bytes $scriptFile.BaseName
 $data=Join-Path $source.FullName 'Favorite-HD-Data'
 if($OriginalProgress -and !(Test-Path -LiteralPath (Join-Path $data 'save/rfvp_global.bin'))) {
     & (Join-Path $PSScriptRoot 'Import-Progress.ps1') $source.FullName $data $bytes
@@ -64,9 +69,28 @@ $start.UseShellExecute=$false
 $start.RedirectStandardInput=$true
 $start.Arguments='--project-dir "'+$source.FullName+'" --nls '+$Encoding+' --system-font --text-hidpi true'
 $start.EnvironmentVariables['FAVORITE_HD_DIRECT']='1'
+if($scriptFile.BaseName -eq 'AstralAirFinale'){
+    $start.EnvironmentVariables['FAVORITE_HD_FINALE']='1'
+    $start.EnvironmentVariables.Remove('FAVORITE_HD_PORTRAITS')
+    # An explicit path also works for installations on different drives.
+    $main=$env:FAVORITE_HD_MAIN_DIR
+    if(!$main -and $source.Parent){
+        $matchesMain=@(Get-ChildItem -LiteralPath $source.Parent.FullName -Directory -ErrorAction SilentlyContinue | Where-Object {
+            [IO.File]::Exists((Join-Path $_.FullName 'WhiteEternity.hcb')) -and
+            [IO.File]::Exists((Join-Path $_.FullName 'graph_bs.bin'))
+        })
+        if($matchesMain.Count -eq 1){$main=$matchesMain[0].FullName}
+    }
+    if($main -and [IO.File]::Exists((Join-Path $main 'WhiteEternity.hcb')) -and
+        [IO.File]::Exists((Join-Path $main 'graph_bs.bin'))){
+        $start.EnvironmentVariables['FAVORITE_HD_PORTRAITS']=(Get-Item -LiteralPath $main).FullName
+    }
+}
 # The trilogy's HCB omits the _HD suffix used by its original executable.
 $gameName=$scriptFile.BaseName
 if($gameName -in 'iroseka','irohika','akaseka'){$gameName+='_HD'}
+if($gameName -eq 'WhiteEternity'){$gameName='WhiteEternity_FHD'}
+if($gameName -eq 'AstralAirFinale'){$gameName='AstralAir_FHD_Finale'}
 $originalExe=Join-Path $source.FullName ($gameName+'.exe')
 if([IO.File]::Exists($originalExe)){
     $start.EnvironmentVariables['FAVORITE_HD_ICON']=$originalExe

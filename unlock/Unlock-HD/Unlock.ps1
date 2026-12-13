@@ -4,7 +4,7 @@ $root=Split-Path $PSScriptRoot -Parent
 $games=@(Get-ChildItem -LiteralPath $root -Filter *.hcb -File -Force|Where-Object { !$_.Name.StartsWith('.') })
 if($games.Count -ne 1){throw '请将 Unlock-HD.cmd 和 Unlock-HD 文件夹放在游戏 HCB 旁。'}
 $game=$games[0]
-if($game.BaseName -notin 'Hoshimemo_HD','HoshimemoEH_HD','iroseka','irohika','akaseka'){throw '不支持该作品。'}
+if($game.BaseName -notin 'Hoshimemo_HD','HoshimemoEH_HD','iroseka','irohika','akaseka','WhiteEternity','AstralAirFinale'){throw '不支持该作品。'}
 $template=Join-Path $PSScriptRoot ($game.BaseName+'.bin')
 if(!(Test-Path -LiteralPath $template)){throw '不支持该作品。'}
 if(Get-Process FVP-Player -ErrorAction SilentlyContinue | Where-Object Path -eq (Join-Path $root "Favorite-HD/FVP-Player.exe")){throw '请先退出 RFVP 播放器。'}

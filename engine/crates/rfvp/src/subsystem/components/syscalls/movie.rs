@@ -14,6 +14,25 @@ use crate::subsystem::world::GameData;
 
 use super::Syscaller;
 
+// Keep script timing and layer compositing while connecting the WMV soundtrack.
+#[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
+fn opening_track(path: &str, hd: bool) -> bool {
+    let path = normalize_vfs_path(path).to_ascii_lowercase();
+    matches!(path.as_str(), "movie/01.wmv" | "movie/02.wmv")
+        || (hd && matches!(path.as_str(), "movei/01.wmv" | "movei/02.wmv"))
+}
+
+#[cfg(all(test, windows, not(feature = "no_std"), feature = "gpu-render"))]
+#[test]
+fn opening_paths_exclude_effects() {
+    assert!(opening_track(r".\movie\01.WMV", true));
+    assert!(opening_track("movei/02.wmv", true));
+    assert!(!opening_track("movei/02.wmv", false));
+    for other in ["meffect/001.wmv", "movie/03.wmv", "other/01.wmv"] {
+        assert!(!opening_track(other, true));
+    }
+}
+
 /// Movie(path, flag)
 ///
 /// Original-engine semantics (IDA):
@@ -53,8 +72,8 @@ pub fn movie_play(game_data: &mut GameData, path: &Variant, flag: &Variant) -> R
     };
 
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    let mode = if mode == MovieMode::LayerNoAudio && game_data.save_manager.sakura_text_jump && crate::hd_rewind::game().is_none()
-        && ["movie/01.wmv", "movie/02.wmv"].iter().any(|op| normalize_vfs_path(path).eq_ignore_ascii_case(op))
+    let mode = if mode == MovieMode::LayerNoAudio && game_data.save_manager.sakura_text_jump
+        && opening_track(path, crate::hd_rewind::game().is_some())
     {
         MovieMode::LayerWithAudio
     } else {

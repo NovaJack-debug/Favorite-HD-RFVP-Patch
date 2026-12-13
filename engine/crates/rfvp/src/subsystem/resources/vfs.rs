@@ -539,6 +539,53 @@ impl Vfs {
         Ok(vfs)
     }
 
+    // Finale requests ordinary portraits only at the ten adapted album calls.
+    // Keep existing files intact. Resolve absent body/face pairs as a unit.
+    #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
+    pub fn finale_portraits(&mut self, main: Option<PathBuf>) -> Result<(usize, usize, usize)> {
+        if let Some(root) = main {
+            let dir = crate::host_api::std_fs::StdDir::new(root);
+            if let Err(e) = open_pack(&dir, "graph_bs.bin")
+                .and_then(|pack| self.add_pack_source("astral_main", pack)) {
+                log::warn!("Cannot mount White Eternity portraits: {e}");
+            }
+        }
+        let local = self.files.get("graph_bs").ok_or_else(|| anyhow!("missing graph_bs.bin"))?;
+        let donor = self.files.get("astral_main");
+        let face = crate::text_codec::decode(self.nls, b"_\x95\x5c\x8f\xee").0;
+        let mut counts = (0,0,0);
+        for (large, body) in &local.entries {
+            let Some(base) = large.strip_suffix('L') else { continue };
+            let large_face = format!("{large}{face}");
+            let Some(sheet) = local.entries.get(&large_face) else { continue };
+            let normal_face = format!("{base}{face}");
+            if local.entries.contains_key(base) && local.entries.contains_key(&normal_face) {
+                counts.0 += 1;
+                continue;
+            }
+            let compatible = donor.is_some_and(|pack| {
+                pack.entries.get(large).is_some_and(|e| e.size == body.size)
+                    && pack.entries.get(&large_face).is_some_and(|e| e.size == sheet.size)
+                    && pack.entries.contains_key(base) && pack.entries.contains_key(&normal_face)
+            });
+            let (folder, chosen) = if compatible {
+                counts.1 += 1;
+                ("astral_main", base)
+            } else {
+                counts.2 += 1;
+                ("graph_bs", large.as_str())
+            };
+            for suffix in ["", face.as_str(), "_ru"] {
+                let name = format!("{base}{suffix}");
+                let src = format!("{chosen}{suffix}");
+                if suffix == "_ru" && !self.files[folder].entries.contains_key(&src) { continue; }
+                self.pack_aliases.insert(normalize_vfs_key(&format!("graph_bs/{name}")),
+                    normalize_vfs_key(&format!("{folder}/{src}")));
+            }
+        }
+        Ok(counts)
+    }
+
     pub fn add_loose_file(&mut self, path: &str, bytes: Vec<u8>) {
         self.loose_files.insert(normalize_vfs_key(path), bytes);
     }
@@ -854,5 +901,44 @@ mod tests {
         let mut rest = Vec::new();
         stream.read_to_end(&mut rest).unwrap();
         assert_eq!(rest, b"456789");
+    }
+}
+
+#[cfg(all(test, windows, not(feature = "no_std"), feature = "gpu-render"))]
+#[test]
+fn astral_album_pairs() {
+    let Some(root) = std::env::var_os("FVP_ASTRAL_TEST").map(PathBuf::from) else { return };
+    for nls in [Nls::GBK, Nls::ShiftJIS] {
+        for linked in [false, true] {
+            let mut v = Vfs::new(nls).unwrap();
+            let dir = crate::host_api::std_fs::StdDir::new(root.join("finale"));
+            v.add_pack_source("graph_bs", open_pack(&dir,"graph_bs.bin").unwrap()).unwrap();
+            let counts = v.finale_portraits(linked.then(||root.join("main"))).unwrap();
+            assert_eq!(counts, if linked {(4,96,42)} else {(4,0,138)});
+            let face = crate::text_codec::decode(nls, b"_\x95\x5c\x8f\xee").0;
+            let local = &v.files["graph_bs"];
+            let mut checked = 0;
+            for large in local.entries.keys() {
+                let Some(base) = large.strip_suffix('L') else {continue};
+                let (pack, chosen) = if local.entries.contains_key(base) {
+                    (local, base)
+                } else if linked && v.files["astral_main"].entries.contains_key(base) {
+                    (&v.files["astral_main"],base)
+                } else {(local,large.as_str())};
+                for suffix in ["",face.as_str()] {
+                    let actual = v.read_file(&format!("graph_bs/{base}{suffix}")).unwrap();
+                    let expected = pack.read_file(&format!("{chosen}{suffix}")).unwrap();
+                    assert!(actual == expected, "wrong asset for {base}{suffix}");
+                    assert_eq!(&actual[..4], b"hzc1");
+                    assert_eq!(&actual[12..16], b"NVSG");
+                    if !suffix.is_empty() {
+                        let original = local.read_file(&format!("{large}{suffix}")).unwrap();
+                        assert_eq!(actual[32..36],original[32..36]);
+                    }
+                }
+                checked += 1;
+            }
+            assert_eq!(checked,142);
+        }
     }
 }
