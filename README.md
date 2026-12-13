@@ -2,6 +2,12 @@
 
 基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放、拖动与旋转、高清文字和文本回跳，支持高 DPI 窗口缩放和原版游戏图标。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星辰恋曲的白色永恒 HD》《星辰恋曲的白色永恒 Finale HD》。本项目由 AI 编写。
 
+## 1.05 更新
+
+- 修复七作 LOG 和 F7 回跳串音。回到无配音的男主台词或旁白时，不再自动重播上一句语音。已有历史无需转换，点击头像或喇叭仍可手动重听。
+- 统一《星辰恋曲的白色永恒 HD》和 Finale HD 的正文与 LOG 额外字距。正文放不下时仅缩小当前页字号，下一页恢复正常。
+- [七作全解锁包](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/download/1.05/Favorite-HD-Unlock-7-1.05.zip) 为可选附件，内容与 1.04 相同。已解锁的玩家无需重复安装。
+
 ## 1.04 更新
 
 - 新增《星辰恋曲的白色永恒 HD》和《星辰恋曲的白色永恒 Finale HD》，支持原版及对应 CHB 汉化脚本、高清文字、LOG 与 F7 回跳、窗口缩放和原版图标。
@@ -13,7 +19,7 @@
 
 ## 下载与使用
 
-从 [1.04 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.04) 下载主补丁 **Favorite-HD-RFVP-1.04-Windows-x64.zip**。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+从 [1.05 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.05) 下载主补丁 **Favorite-HD-RFVP-1.05-Windows-x64.zip**。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
 
 播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
 
