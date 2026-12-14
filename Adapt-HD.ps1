@@ -43,4 +43,3 @@ $shutdown.CopyTo($result,$table)
 $result[$exit]=6
 [BitConverter]::GetBytes([int]$table).CopyTo($result,$exit+1)
 return ,$result
-

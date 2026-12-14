@@ -126,32 +126,10 @@ fn find_exact_game_video_mode(
     }
 }
 
-#[cfg(windows)]
-#[path = "window_fit.rs"]
-mod window_fit;
-
-#[cfg(windows)]
-#[path = "game_icon.rs"]
-mod game_icon;
-
 #[derive(Clone, Copy, Debug)]
 struct WindowedRestoreState {
     size: PhysicalSize<u32>,
     pos: Option<PhysicalPosition<i32>>,
-}
-
-fn restore_window(window: &Window, game: (u32, u32), saved: Option<WindowedRestoreState>) {
-    #[cfg(windows)]
-    let saved = {
-        let size = saved.map(|s| (s.size.width, s.size.height)).unwrap_or(game);
-        window_fit::target(window, size, saved.and_then(|s| s.pos)).or(saved)
-    };
-    if let Some(state) = saved {
-        let _ = window.request_inner_size(state.size);
-        if let Some(pos) = state.pos {
-            window.set_outer_position(pos);
-        }
-    }
 }
 
 pub struct App {
@@ -164,8 +142,6 @@ pub struct App {
     scheduler: Scheduler,
     layer_machine: SceneMachine,
     window: Option<Arc<Window>>,
-    #[cfg(windows)]
-    _game_icons: Option<game_icon::GameIcons>,
 
     /// Scale factor provided by the host when no winit window exists (iOS host mode).
     native_scale_factor: f64,
@@ -423,15 +399,11 @@ impl App {
                         self.surface
                             .configure(&self.resources.device, &self.surface_config);
                     }
-                    #[cfg(windows)]
-                    WindowEvent::ScaleFactorChanged { inner_size_writer, .. } => {
-                        let w = self.window.as_ref().unwrap();
-                        if w.fullscreen().is_none() && !w.is_maximized() {
-                            let size = w.inner_size();
-                            if let Some(fit) = window_fit::target(w, (size.width, size.height), w.outer_position().ok()) {
-                                let _ = inner_size_writer.clone().request_inner_size(fit.size);
-                            }
-                        }
+                    WindowEvent::ScaleFactorChanged { .. } => {
+                        // self.renderer.as_mut().unwrap().resize(
+                        //     self.window.as_ref().expect("Missing window").inner_size(),
+                        //     *scale_factor,
+                        // );
                     }
                     WindowEvent::RedrawRequested => {
                         self.mem_report();
@@ -507,32 +479,6 @@ impl App {
                                 }
                             }
                             match event.physical_key {
-                                #[cfg(windows)]
-                                PhysicalKey::Code(KeyCode::F6) => {
-                                    let w = self.window();
-                                    if w.fullscreen().is_none() {
-                                        w.set_maximized(false);
-                                        restore_window(w, self.virtual_size, None);
-                                    } else {
-                                        self.windowed_restore = Some(WindowedRestoreState {
-                                            size: PhysicalSize::new(self.virtual_size.0, self.virtual_size.1),
-                                            pos: None,
-                                        });
-                                        gd_write(&self.game_data).set_render_flag(0);
-                                    }
-                                    return;
-                                }
-                                #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-                                PhysicalKey::Code(KeyCode::F7) if gd_write(&self.game_data).save_manager.sakura_text_jump => {
-                                    let (revision, entries) = {
-                                        let game = gd_write(&self.game_data);
-                                        (game.save_manager.rewind_revision, game.save_manager.rewind_menu.clone())
-                                    };
-                                    if let Some(index) = rewind_picker::choose(&entries) {
-                                        gd_write(&self.game_data).save_manager.rewind_choice = Some((revision, index));
-                                    }
-                                    return;
-                                }
                                 PhysicalKey::Code(KeyCode::F2) => {
                                     self.toggle_hud_window();
                                 }
@@ -579,29 +525,12 @@ impl App {
                     };
                     if !consumed_by_legacy_modal {
                         let mut gd = gd_write(&self.game_data);
-                        let cursor_move = matches!(event, WindowEvent::CursorMoved { .. });
-                        let surface = (self.surface_config.width, self.surface_config.height);
-                        #[cfg(windows)]
-                        if matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(true)
-                            | WindowEvent::CursorEntered { .. } | WindowEvent::Moved(_)) {
-                            if let Some(pos) = window_fit::pointer(self.window()) {
-                                crate::subsystem::event_handler::map_pointer(&mut gd, surface, self.virtual_size, pos);
-                            } else {
-                                gd.inputs_manager.set_mouse_in(false);
-                            }
-                        }
-                        if cursor_move {
-                            update_input_events(event, &mut **gd, surface, self.virtual_size);
-                        }
-                        let input = &gd.inputs_manager;
-                        let consumed = self.prim_renderer.portrait_view.handle_input(
+                        update_input_events(
                             event,
-                            (input.get_cursor_x(), input.get_cursor_y()),
-                            input.get_cursor_in(),
+                            &mut **gd,
+                            (self.surface_config.width, self.surface_config.height),
+                            self.virtual_size,
                         );
-                        if !consumed && !cursor_move {
-                            update_input_events(event, &mut **gd, surface, self.virtual_size);
-                        }
                     } else if !self.legacy_save_load_ui.is_active() {
                         set_legacy_save_load_menu_visible(false);
                     }
@@ -892,8 +821,11 @@ impl App {
                 w.set_decorations(true);
                 w.set_maximized(false);
 
-                if let Some(saved) = self.windowed_restore.take() {
-                    restore_window(w, self.virtual_size, Some(saved));
+                if let Some(st) = self.windowed_restore.take() {
+                    w.request_inner_size(st.size);
+                    if let Some(pos) = st.pos {
+                        let _ = w.set_outer_position(pos);
+                    }
                 }
             }
             1 => {
@@ -922,8 +854,11 @@ impl App {
                     w.set_fullscreen(None);
                     w.set_decorations(true);
                     w.set_maximized(false);
-                    if let Some(saved) = self.windowed_restore.take() {
-                        restore_window(w, self.virtual_size, Some(saved));
+                    if let Some(st) = self.windowed_restore.take() {
+                        w.request_inner_size(st.size);
+                        if let Some(pos) = st.pos {
+                            let _ = w.set_outer_position(pos);
+                        }
                     }
                     let mut gd = gd_write(&self.game_data);
                     gd.set_render_flag_local(0);
@@ -1054,23 +989,25 @@ impl App {
         });
 
         let dissolve_color: Option<glam::Vec4>;
-        let mut encoder =
-            self.resources
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("rfvp frame encoder"),
-                });
-
         let dissolve2_color: Option<glam::Vec4>;
         {
             let gd = gd_read(&self.game_data);
 
-            self.prim_renderer.prepare_mask_wipe(
-                &self.resources,
-                &mut encoder,
-                &self.render_target,
-                &gd.motion_manager,
-            );
+            // A mask dissolve that just started wipes away the frame last shown, which is still
+            // in the render target.
+            if self.prim_renderer.mask_wants_snapshot(&gd.motion_manager) {
+                let mut encoder = self.resources.device.create_command_encoder(
+                    &wgpu::CommandEncoderDescriptor { label: Some("rfvp dissolve snapshot") },
+                );
+                let readback = self
+                    .render_target
+                    .encode_readback_rgba8(&self.resources.device, &mut encoder);
+                self.resources.queue.submit(Some(encoder.finish()));
+                let rgba = readback.map_to_rgba8(&self.resources.device);
+                if let Some(frame) = image::RgbaImage::from_raw(readback.width, readback.height, rgba) {
+                    self.prim_renderer.set_mask_snapshot(&gd.motion_manager, frame);
+                }
+            }
 
             // Build primitive draw list and upload any modified GraphBuffs to the GPU.
             self.prim_renderer
@@ -1155,6 +1092,13 @@ impl App {
                 .evict_uploaded_cpu_pixels(|id, gen| renderer.is_graph_uploaded(id, gen));
         }
 
+        let mut encoder =
+            self.resources
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("rfvp frame encoder"),
+                });
+
         // Sprt texture id -1 draws the frame last shown, which is still in the render target.
         self.prim_renderer
             .capture_prev_frame(&self.resources, &mut encoder, &self.render_target);
@@ -1183,7 +1127,6 @@ impl App {
                 instances: 0..1,
             };
 
-            self.prim_renderer.draw_mask_wipe(&mut pass);
 
             // Global dissolve overlay (rendered in virtual space).
             if let Some(color) = dissolve_color {
@@ -1340,18 +1283,7 @@ impl App {
             let nls = gd.get_nls();
             gd.save_manager
                 .set_wall_time(Some(crate::utils::file::local_wall_time()));
-            #[allow(unused_mut)]
-            let mut state_snap = crate::subsystem::save_state::SaveStateSnapshotV1::capture(&mut gd);
-            #[cfg(windows)]
-            if gd.save_manager.sakura_text_jump {
-                let gd = &mut **gd;
-                state_snap.remove_unused_stack_space();
-                gd.save_manager.prepare_sakura_state(crate::subsystem::save_state::SakuraStateRef {
-                    camera: gd.motion_manager.camera_snapshot(),
-                    history: &gd.history_manager,
-                    fades: gd.motion_manager.capture_active_fades(),
-                })?;
-            }
+            let state_snap = crate::subsystem::save_state::SaveStateSnapshotV1::capture(&mut gd);
 
             if slot == u32::MAX {
                 // SaveCreate(3, nil/int): prepare local_saved payload in memory.
@@ -2272,10 +2204,6 @@ pub struct AppBuilder {
     size: (u32, u32),
     parser: Parser,
     script_engine: ThreadManager,
-    #[cfg(all(windows, not(feature = "old_school")))]
-    patch_font: Option<std::path::PathBuf>,
-    #[cfg(all(windows, not(feature = "old_school")))]
-    patch_save_nls: Option<Nls>,
 }
 
 impl AppBuilder {
@@ -2304,10 +2232,6 @@ impl AppBuilder {
             size: Default::default(),
             parser: Default::default(),
             script_engine: Default::default(),
-            #[cfg(all(windows, not(feature = "old_school")))]
-            patch_font: None,
-            #[cfg(all(windows, not(feature = "old_school")))]
-            patch_save_nls: None,
         }
     }
 
@@ -2334,41 +2258,10 @@ impl AppBuilder {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn with_vfs(mut self, nls: Nls) -> anyhow::Result<Self> {
         self.world.vfs = crate::utils::file::desktop_vfs(nls)?;
-        #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-        if crate::hd_rewind::detect(&self.parser) {
-            self.world.save_manager.sakura_text_jump = true;
-            self.world.save_manager.history_dir = Some(crate::utils::file::desktop_save_root().join("rewind-history"));
-        }
         self.world
             .save_manager
             .set_storage(Some(crate::utils::file::desktop_storage()));
         Ok(self)
-    }
-
-    #[cfg(all(windows, not(feature = "old_school")))]
-    pub fn with_patch_files(
-        mut self,
-        vfs: crate::subsystem::resources::vfs::Vfs,
-        save_storage: Arc<dyn crate::host_api::RfvpStorage>,
-        history_dir: std::path::PathBuf,
-        save_nls: Nls,
-        font: Option<std::path::PathBuf>,
-    ) -> Self {
-        self.world.vfs = vfs;
-        self.world.save_manager.set_storage(Some(save_storage));
-        #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-        { self.world.save_manager.history_dir = Some(history_dir); }
-        self.world.save_manager.sakura_text_jump = true;
-        self.world.video_manager.set_scene_size(self.size);
-        self.patch_font = font;
-        self.patch_save_nls = Some(save_nls);
-        self
-    }
-
-    #[cfg(all(windows, not(feature = "no_std"), feature = "native-video", feature = "audio", not(feature = "old_school")))]
-    pub(crate) fn with_sakura_subtitles(mut self, root: std::path::PathBuf, version_020: bool) -> Self {
-        self.world.video_manager.set_sakura_subtitles(root, version_020);
-        self
     }
 
     /// The browser build has no game folder on disk; it hands over its files with
@@ -2779,9 +2672,6 @@ impl AppBuilder {
     /// (e.g. SwiftUI launchers) that already own the platform main loop.
     pub fn build(mut self) -> anyhow::Result<Box<BuiltApp>> {
         let event_loop = EventLoop::new().context("Event loop could not be created")?;
-        // winit establishes process DPI awareness before Shell chooses icon sizes.
-        #[cfg(windows)]
-        let game_icons = game_icon::GameIcons::load();
         event_loop.set_control_flow(ControlFlow::Poll);
 
         let wc = self
@@ -2790,27 +2680,11 @@ impl AppBuilder {
             .clone()
             .ok_or_else(|| anyhow::anyhow!("The window configuration has not been found"))?;
 
-        #[cfg(windows)]
-        let visible = wc.visibility;
         let window_builder: WindowAttributes = wc.into(&self.config);
-        #[cfg(windows)]
-        let window_builder = window_builder
-            .with_visible(false)
-            .with_inner_size(PhysicalSize::new(self.size.0, self.size.1))
-            .with_resizable(true)
-            .with_min_inner_size(PhysicalSize::new(320u32, 180u32));
         let window = event_loop
             .create_window(window_builder)
             .context("An error occured while building the main game window")?;
 
-        #[cfg(windows)]
-        {
-            if let Some(icons) = &game_icons {
-                icons.apply(&window);
-            }
-            restore_window(&window, self.size, None);
-            window.set_visible(visible);
-        }
         let window = Arc::new(window);
 
         // WindowMode(3) in the original engine reflects whether an exact game-resolution
@@ -2868,17 +2742,6 @@ impl AppBuilder {
 
         self.script_engine.start_main(entry_point);
         self.world.nls = self.parser.nls.clone();
-
-        #[cfg(all(windows, not(feature = "old_school")))]
-        {
-            if let Some(nls) = self.patch_save_nls {
-                self.world.nls = nls;
-            }
-            if let Some(path) = self.patch_font {
-                let font = self.world.fontface_manager.add_font_file(&path);
-                self.world.fontface_manager.set_forced_font(font);
-            }
-        }
 
         let mut cursor_table = HashMap::new();
         {
@@ -3041,8 +2904,6 @@ impl AppBuilder {
                 ptr::addr_of_mut!((*p).scheduler).write(self.scheduler);
                 ptr::addr_of_mut!((*p).layer_machine).write(layer_machine);
                 ptr::addr_of_mut!((*p).window).write(Some(window.clone()));
-                #[cfg(windows)]
-                ptr::addr_of_mut!((*p)._game_icons).write(game_icons);
                 ptr::addr_of_mut!((*p).native_scale_factor).write(window.scale_factor());
                 ptr::addr_of_mut!((*p).pump_mode).write(false);
                 ptr::addr_of_mut!((*p).windowed_restore).write(None);
@@ -3785,8 +3646,3 @@ fn frame_dump_path(frame: u64) -> Option<std::path::PathBuf> {
 fn frame_dump_path(_frame: u64) -> Option<std::path::PathBuf> {
     None
 }
-
-
-#[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-#[path = "rewind_picker.rs"]
-mod rewind_picker;

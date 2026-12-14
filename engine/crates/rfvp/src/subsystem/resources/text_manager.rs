@@ -2720,7 +2720,7 @@ impl TextItem {
         let mut gap = self.main_gap_x as i32;
         #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
         if (self.w,self.h,self.text_size1,gap)==(1024,202,42,-5)
-            && crate::hd_rewind::game().is_some_and(|g| matches!(g.commit,0x5c930|0x72de6)) {
+            && (self.outline_size1, self.shadow_distance, self.wrap_reserve_right) == (5, 5, 56) {
             gap=0;
         }
         let size = if self.dialogue() {
@@ -4053,67 +4053,11 @@ impl TextManager {
 mod hidpi_surface_tests {
     use super::*;
 
-    #[cfg(all(windows, feature = "gpu-render"))]
-    #[test]
-    fn astral_dialogue_matches_log() {
-        use crate::script::parser::{Nls, Parser};
-        let Ok(path) = std::env::var("FVP_TEST_ASTRAL_HCB") else { return };
-        let parser = Parser::new(path, Nls::GBK).unwrap();
-        if crate::hd_rewind::game().is_none() { assert!(crate::hd_rewind::detect(&parser)); }
-        let bytes = std::fs::read(std::env::var("FVP_TEST_ASTRAL_SAVE").unwrap()).unwrap();
-        let state = crate::subsystem::save_state::try_decode_state_chunk_v1(&bytes).unwrap().unwrap();
-        let mut item = TextItem::new();
-        item.apply_snapshot_v1(&state.motion.text_manager.items[0]);
-        if !matches!(crate::hd_rewind::game().unwrap().commit, 0x5c930 | 0x72de6) { return; }
-        let mut fonts = FontEnumerator::new();
-        let font = std::env::var("FVP_TEST_FONT").unwrap_or_else(|_| "C:/Windows/Fonts/msyh.ttc".into());
-        let id = fonts.add_font_file(Path::new(&font)).unwrap();
-        fonts.add_font_file(Path::new("C:/Windows/Fonts/msyh.ttc")).unwrap();
-        fonts.set_forced_font(Some(id));
-        let gaiji = GaijiManager::new();
-        item.loaded = true;
-        item.speed = 1;
-        item.set_render_scale(2.0);
-        for text in ["可是月之咲仍堆积着遍地的白雪。", "正值冰雪消融的季节。", "春天已经来临。", &"春".repeat(65), &"春".repeat(78), &"春".repeat(90)] {
-            item.parse_content_text(text);
-            item.rasterize_full(&fonts, &gaiji).unwrap();
-            let positions = |t: &TextItem| t.reveal_queue.iter().map(|q| (q.rect.x, q.rect.y)).collect::<Vec<_>>();
-            let actual = positions(&item);
-            assert_eq!(actual.len(), text.chars().count());
-            assert!(item.reveal_queue.iter().all(|q| q.rect.bottom() < item.surface_height_px as i32));
-            assert_eq!(item.main_gap_x, -5);
-            item.rasterize_with_gap(&fonts, &gaiji, -5, 42).unwrap();
-            let old = positions(&item);
-            println!("glyphs {} original {:?} corrected {:?}", actual.len(), old.last(), actual.last());
-            if actual.len() < 20 {
-                assert!(actual[1].0 > old[1].0);
-                let mut log = TextItem::new();
-                let row = &state.motion.text_manager.items[20];
-                if row.w == 1024 && row.text_size1 == 42 {
-                    log.apply_snapshot_v1(row);
-                    log.loaded = true;
-                    log.speed = 1;
-                    log.set_render_scale(2.0);
-                    log.parse_content_text(text);
-                    log.rasterize_full(&fonts, &gaiji).unwrap();
-                    let offsets = |t: &TextItem| positions(t).windows(2)
-                        .map(|p| p[1].0 - p[0].0).collect::<Vec<_>>();
-                    item.rasterize_full(&fonts, &gaiji).unwrap();
-                    assert_eq!(offsets(&item), offsets(&log));
-                    println!("LOG matched {} glyphs", actual.len());
-                }
-            }
-        }
-    }
-
-
     #[cfg(windows)]
     #[test]
     fn adaptive_layout() {
-        use crate::script::parser::{Nls, Parser};
-        let Ok(path) = std::env::var("FVP_TEST_CTRL_HCB") else { return };
-        assert!(crate::hd_rewind::detect(&Parser::new(path,Nls::GBK).unwrap()));
-        let bytes = std::fs::read(std::env::var("FVP_TEST_HD_SAVE").unwrap()).unwrap();
+        let Ok(path) = std::env::var("FVP_TEST_HD_SAVE") else { return };
+        let bytes = std::fs::read(path).unwrap();
         let state = crate::subsystem::save_state::try_decode_state_chunk_v1(&bytes).unwrap().unwrap();
         let mut fonts = FontEnumerator::new();
         let id = fonts.add_font_file(Path::new("C:/Windows/Fonts/msyh.ttc")).unwrap();

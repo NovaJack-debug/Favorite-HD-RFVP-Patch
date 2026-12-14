@@ -1,9 +1,3 @@
-#[path = "gpu_mask_wipe.rs"]
-mod gpu_mask_wipe;
-#[path = "portrait_view.rs"]
-mod portrait_view;
-use gpu_mask_wipe::{uses_gpu_wipe, GpuMaskWipe};
-
 use std::{collections::HashMap, sync::Arc};
 
 use glam::{mat4, vec2, vec3, vec4, Mat4, Vec2, Vec3, Vec4};
@@ -57,7 +51,6 @@ struct GraphGpuEntry {
 /// - Upload GraphBuff images to GPU lazily and refresh on generation bumps.
 /// - Keep rendering code independent from scripting/syscall layers.
 pub struct GpuPrimRenderer {
-    pub portrait_view: portrait_view::PortraitView,
     virtual_size: (u32, u32),
     vb: VertexBuffer<PosColTexVertex>,
     vb_capacity: u32,
@@ -68,7 +61,6 @@ pub struct GpuPrimRenderer {
     root0_draw_end: usize,
     graph_cache: HashMap<u16, GraphGpuEntry>,
     white: GpuTexture,
-    mask_wipe: GpuMaskWipe,
     mask_frame: super::mask_dissolve::MaskDissolveFrame,
     mask_texture: Option<GraphGpuEntry>,
     /// The frame last shown, for Sprt texture id -1; copied each frame one is drawn.
@@ -139,7 +131,6 @@ impl GpuPrimRenderer {
         };
 
         Self {
-            portrait_view: Default::default(),
             virtual_size,
             vb,
             vb_capacity,
@@ -148,7 +139,6 @@ impl GpuPrimRenderer {
             root0_draw_end: 0,
             graph_cache: HashMap::new(),
             white,
-            mask_wipe: GpuMaskWipe::new(&resources.device),
             mask_frame: Default::default(),
             mask_texture: None,
             text_scene: None,
@@ -189,18 +179,13 @@ impl GpuPrimRenderer {
         Some((e.generation, e.texture.raw_view(), e.texture.size()))
     }
 
-    pub fn prepare_mask_wipe(
-        &mut self,
-        resources: &GpuCommonResources,
-        encoder: &mut wgpu::CommandEncoder,
-        target: &RenderTarget,
-        motion: &MotionManager,
-    ) {
-        self.mask_wipe.prepare(resources, encoder, target, motion);
+    /// Whether a mask dissolve needs the frame last shown (`set_mask_snapshot`) before `rebuild`.
+    pub fn mask_wants_snapshot(&self, motion: &MotionManager) -> bool {
+        self.mask_frame.wants_snapshot(motion)
     }
 
-    pub fn draw_mask_wipe<'a>(&'a self, render_pass: &mut wgpu::RenderPass<'a>) {
-        self.mask_wipe.draw(render_pass);
+    pub fn set_mask_snapshot(&mut self, motion: &MotionManager, frame: image::RgbaImage) {
+        self.mask_frame.set_snapshot(motion, frame);
     }
 
     pub fn remove_graph_cache(&mut self, graph_id: u16) {
@@ -775,7 +760,7 @@ impl GpuPrimRenderer {
                                 );
 
                                 self.emit_sprite_vertices(
-                                    self.portrait_view.model(g.get_texture_path(), model),
+                                    model,
                                     w,
                                     h,
                                     uv0,
@@ -1044,11 +1029,6 @@ impl GpuPrimRenderer {
 
         let prim_manager = motion.prim_manager();
         let graphs = motion.graphs();
-        // The album script loads this sheet into slot 2503 only for standing art.
-        let in_gallery = graphs.get(2503).is_some_and(|graph| {
-            graph.get_texture_path().rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case("a_bus_s1"))
-        });
-        self.portrait_view.set_active(in_gallery);
         let snow_motions = motion.snow_motions();
 
         self.prune_unloaded_graph_cache(graphs);
@@ -1073,11 +1053,7 @@ impl GpuPrimRenderer {
             );
         }
 
-        if uses_gpu_wipe(motion) {
-            self.mask_frame = Default::default();
-        } else {
-            self.mask_frame.prepare(motion);
-        }
+        self.mask_frame.prepare(motion);
         if let Some(image) = &self.mask_frame.image {
             let generation = self.mask_frame.generation;
             let updated = self.mask_texture.as_mut().map_or(false, |entry| {

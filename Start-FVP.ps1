@@ -23,7 +23,7 @@ $inputScript=if($Encoding -eq 'gbk' -and (Test-Path -LiteralPath $translation)){
 # RFVP uses the table offset as its bytecode limit. Preserve all absolute addresses.
 $bytes=[IO.File]::ReadAllBytes($inputScript)
 if ($inputScript -eq $translation) {
-    $bytes=& (Join-Path $PSScriptRoot 'Prepare-Rewind.ps1') $bytes
+
     $original=[IO.File]::ReadAllBytes($scriptFile.FullName)
     $table=[BitConverter]::ToInt32($original,0)
     if ($table -eq [BitConverter]::ToInt32($bytes,0) -and $table -ge 4 -and $original.Length -gt $table+11 -and $bytes.Length -gt $original.Length) {
@@ -51,11 +51,6 @@ if ($inputScript -eq $translation) {
     }
 }
 $bytes=& (Join-Path $PSScriptRoot 'Adapt-HD.ps1') $bytes $scriptFile.BaseName
-$bytes=& (Join-Path $PSScriptRoot 'Adapt-TrilogyGallery.ps1') $bytes $scriptFile.BaseName
-if($scriptFile.BaseName -eq 'HoshimemoEH_HD'){
-    $bytes=& (Join-Path $PSScriptRoot 'Adapt-EHGallery.ps1') $bytes
-}
-$bytes=& (Join-Path $PSScriptRoot 'Adapt-AstralGallery.ps1') $bytes $scriptFile.BaseName
 $data=Join-Path $source.FullName 'Favorite-HD-Data'
 if($OriginalProgress -and !(Test-Path -LiteralPath (Join-Path $data 'save/rfvp_global.bin'))) {
     & (Join-Path $PSScriptRoot 'Import-Progress.ps1') $source.FullName $data $bytes
@@ -69,35 +64,6 @@ $start.UseShellExecute=$false
 $start.RedirectStandardInput=$true
 $start.Arguments='--project-dir "'+$source.FullName+'" --nls '+$Encoding+' --system-font --text-hidpi true'
 $start.EnvironmentVariables['FAVORITE_HD_DIRECT']='1'
-if($scriptFile.BaseName -eq 'AstralAirFinale'){
-    $start.EnvironmentVariables['FAVORITE_HD_FINALE']='1'
-    $start.EnvironmentVariables.Remove('FAVORITE_HD_PORTRAITS')
-    # An explicit path also works for installations on different drives.
-    $main=$env:FAVORITE_HD_MAIN_DIR
-    if(!$main -and $source.Parent){
-        $matchesMain=@(Get-ChildItem -LiteralPath $source.Parent.FullName -Directory -ErrorAction SilentlyContinue | Where-Object {
-            [IO.File]::Exists((Join-Path $_.FullName 'WhiteEternity.hcb')) -and
-            [IO.File]::Exists((Join-Path $_.FullName 'graph_bs.bin'))
-        })
-        if($matchesMain.Count -eq 1){$main=$matchesMain[0].FullName}
-    }
-    if($main -and [IO.File]::Exists((Join-Path $main 'WhiteEternity.hcb')) -and
-        [IO.File]::Exists((Join-Path $main 'graph_bs.bin'))){
-        $start.EnvironmentVariables['FAVORITE_HD_PORTRAITS']=(Get-Item -LiteralPath $main).FullName
-    }
-}
-# The trilogy's HCB omits the _HD suffix used by its original executable.
-$gameName=$scriptFile.BaseName
-if($gameName -in 'iroseka','irohika','akaseka'){$gameName+='_HD'}
-if($gameName -eq 'WhiteEternity'){$gameName='WhiteEternity_FHD'}
-if($gameName -eq 'AstralAirFinale'){$gameName='AstralAir_FHD_Finale'}
-$originalExe=Join-Path $source.FullName ($gameName+'.exe')
-if([IO.File]::Exists($originalExe)){
-    $start.EnvironmentVariables['FAVORITE_HD_ICON']=$originalExe
-}
-if($scriptFile.BaseName -eq 'HoshimemoEH_HD'){
-    $start.EnvironmentVariables['FAVORITE_HD_EH_MARKER']=Join-Path $PSScriptRoot 'eh-gallery-marker.nvsg'
-}
 $start.EnvironmentVariables['FAVORITE_HD_FONTS']=& (Join-Path $PSScriptRoot 'Sync-Fonts.ps1')
 $process=[Diagnostics.Process]::Start($start)
 try {

@@ -128,11 +128,6 @@ pub fn desktop_vfs(
 ) -> anyhow::Result<crate::subsystem::resources::vfs::Vfs> {
     let dir = crate::host_api::std_fs::StdDir::new(app_base_path().get_path().clone());
     let mut vfs = crate::subsystem::resources::vfs::Vfs::from_dir(nls, std::sync::Arc::new(dir))?;
-    #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    if env::var_os("FAVORITE_HD_FINALE").is_some() {
-        let counts = vfs.finale_portraits(env::var_os("FAVORITE_HD_PORTRAITS").map(PathBuf::from))?;
-        log::info!("Finale portraits (local, main, fallback): {counts:?}");
-    }
     if let Some(marker) = env::var_os("FAVORITE_HD_EH_MARKER") {
         vfs.add_loose_file("graph/a_bus_s1", std::fs::read(marker)?);
     }
