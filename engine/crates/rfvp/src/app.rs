@@ -489,8 +489,8 @@ impl App {
                                 if unsafe { GetKeyState(0x12) } < 0 {
                                     let (p,m)=crate::subsystem::resources::text_manager::reading();
                                     let change=match event.physical_key {
-                                        PhysicalKey::Code(KeyCode::ArrowUp)=>Some(((p+5).min(140),m)),
-                                        PhysicalKey::Code(KeyCode::ArrowDown)=>Some(((p-5).max(80),m)),
+                                        PhysicalKey::Code(KeyCode::ArrowUp)=>Some(((p+5).min(150),m)),
+                                        PhysicalKey::Code(KeyCode::ArrowDown)=>Some(((p-5).max(60),m)),
                                         PhysicalKey::Code(KeyCode::Digit0)=>Some((100,m)),
                                         PhysicalKey::Code(KeyCode::KeyS)=>Some((p,(m+1)%3)),
                                         _=>None,

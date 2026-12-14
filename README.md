@@ -1,10 +1,16 @@
 # Favorite HD RFVP Patch
 
-本地开发分支提供[游戏内字号调节和自适应阴影](docs/adaptive-text.md)。下方 1.07 下载为此前的正式版。
-
 基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放、拖动与旋转、高清文字和文本回跳，支持高 DPI 窗口缩放和原版游戏图标。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星辰恋曲的白色永恒 HD》《星辰恋曲的白色永恒 Finale HD》。本项目由 AI 编写。
 
 [完整更新日志](CHANGELOG.md) · [Ctrl 快进语音处理原理](docs/text-rewind.md)
+
+## 1.08 更新
+
+- 在游戏内按 **Alt + ↑ / ↓** 调整字号，范围 60%～150%，每次 5%。按 **Alt + 主键盘 0** 恢复 100%。姓名、正文和 LOG 跟随设置，长姓名和长段落会按可用空间临时缩小。
+- 默认开启自适应阴影。每个普通字按文本框与背景合成后的亮度调整阴影，边缘采用平滑滤波。按 **Alt + S** 切换原始样式、固定增强和自适应阴影。
+- 各作独立保存阅读设置。升级保留 Favorite-HD-Data，已有 RFVP 存档和回跳记录可继续使用。七作全解锁包与 1.07 相同，已解锁无需重装。
+
+[阅读设置与实现原理](docs/adaptive-text.md)
 
 ## 1.07 更新
 
@@ -12,16 +18,9 @@
 - 快进期间通过 LOG 或 F7 回跳也不会触发语音。背景音乐、环境音和操作音照常播放。
 - [七作全解锁包](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/download/1.07/Favorite-HD-Unlock-7-1.07.zip) 与 1.06 内容相同，已解锁无需重装。
 
-## 1.06 更新
-
-- 七作的回跳快照改为后台分块压缩。刚读过的台词尚未压完时，LOG 和 F7 可直接从内存恢复。队列达到 40 MiB 或 128 个任务时，当前快照改为同步压缩。
-- CONTINUE 的 AUTO SAVE（退出自动存档）和 QUICK SAVE（快速存档）分别保留回跳历史。重新启动后读入对应存档，即可恢复保存时的 F7 列表和 LOG 回跳点。旧存档未记录的历史无法补建。
-- 每部游戏的手动、自动和快速存档共享 256 MiB 历史空间及重复压缩块。会话内的压缩快照预算仍为 32 MiB。
-- [七作全解锁包](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/download/1.06/Favorite-HD-Unlock-7-1.06.zip) 内容未变，已解锁无需重复安装。
-
 ## 下载与使用
 
-从 [1.07 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.07) 下载主补丁 **Favorite-HD-RFVP-1.07-Windows-x64.zip**。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+从 [1.08 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.08) 下载主补丁 **Favorite-HD-RFVP-1.08-Windows-x64.zip**。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
 
 播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
 
@@ -71,7 +70,7 @@
 
 ## 分支与技术文档
 
-main 和 Release 提供三合一版本。独立源码分支为 [gallery-zoom](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/gallery-zoom)、[hd-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/hd-text)、[text-rewind](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/text-rewind)、[window-icons](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/window-icons)。
+main 和 Release 提供三合一版本。[adaptive-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/adaptive-text) 记录自适应文字实现。其他源码分支为 [gallery-zoom](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/gallery-zoom)、[hd-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/hd-text)、[text-rewind](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/text-rewind)、[window-icons](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/window-icons)。
 
 - [立绘鉴赏缩放、拖动与旋转的实现原理](docs/gallery-zoom.md)
 - [高清文字与系统字体的实现原理](docs/hd-text.md)

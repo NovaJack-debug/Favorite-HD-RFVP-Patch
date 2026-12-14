@@ -1327,7 +1327,7 @@ fn preference() -> &'static std::sync::atomic::AtomicU16 {
         let mut value = 612; // 100%, adaptive
         if let Ok(data) = std::fs::read_to_string(PREF) {
             if let Some((a,b)) = data.trim().split_once(' ') {
-                if let (Ok(p @ 80..=140),Ok(m @ 0..=2)) = (a.parse::<u16>(),b.parse::<u16>()) {
+                if let (Ok(p @ 60..=150),Ok(m @ 0..=2)) = (a.parse::<u16>(),b.parse::<u16>()) {
                     value = p | (m << 8);
                 }
             }
@@ -4130,12 +4130,17 @@ mod hidpi_surface_tests {
                 name.set_render_scale(2.0);
                 assert!(name.speaker());
                 let mut width=0;
-                for p in [80,100,120,140] {
+                for p in [60,80,100,120,140,150] {
                     set_reading(p,2);
                     name.parse_content_text("真红");
                     name.rasterize_full(&fonts,&gaiji).unwrap();
                     assert_eq!(name.glyph_cells.len(),2);
-                    assert!(name.surface_width_px>width);
+                    // A 42px name in the 57px Hoshimemo label reaches its height cap at 140%.
+                    if row.h==57 && p==150 {
+                        assert_eq!(name.surface_width_px,width);
+                    } else {
+                        assert!(name.surface_width_px>width);
+                    }
                     width=name.surface_width_px;
                     println!("speaker {} width {}",p,width);
                 }
@@ -4152,7 +4157,7 @@ mod hidpi_surface_tests {
             item.speed = 1;
             item.set_render_scale(2.0);
             item.parse_content_text("春天已经来临。");
-            for percent in [80,100,120,140] {
+            for percent in [60,80,100,120,140,150] {
                 set_reading(percent,2);
                 item.mark_layout_dirty();
                 item.rasterize_full(&fonts,&gaiji).unwrap();
@@ -4162,7 +4167,7 @@ mod hidpi_surface_tests {
             }
             assert_eq!(item.visible_chars,item.total_chars);
             for mode in [2,1,0] {
-                set_reading(140,mode);
+                set_reading(150,mode);
                 item.parse_content_text(&"春".repeat(65));
                 item.rasterize_full(&fonts,&gaiji).unwrap();
                 assert_eq!(item.reveal_queue.len(),65);
@@ -4185,7 +4190,7 @@ mod hidpi_surface_tests {
             log.set_render_scale(2.0);
             log.parse_content_text("春天已经来临。");
             let mut previous=0;
-            for p in [80,100,120,140] {
+            for p in [60,80,100,120,140,150] {
                 set_reading(p,2);
                 log.mark_layout_dirty();
                 log.rasterize_full(&fonts,&gaiji).unwrap();
