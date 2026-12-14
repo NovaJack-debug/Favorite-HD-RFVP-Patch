@@ -1,5 +1,7 @@
 # Favorite HD RFVP Patch
 
+本地开发分支提供[游戏内字号调节和自适应阴影](docs/adaptive-text.md)。下方 1.07 下载为此前的正式版。
+
 基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放、拖动与旋转、高清文字和文本回跳，支持高 DPI 窗口缩放和原版游戏图标。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星辰恋曲的白色永恒 HD》《星辰恋曲的白色永恒 Finale HD》。本项目由 AI 编写。
 
 [完整更新日志](CHANGELOG.md) · [Ctrl 快进语音处理原理](docs/text-rewind.md)

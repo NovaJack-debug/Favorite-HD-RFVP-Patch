@@ -1317,7 +1317,40 @@ pub struct TextItem {
     sync_wait_active: bool,
 }
 
+// Process-local preferences are independent of script state and rewind snapshots.
+static READING: std::sync::OnceLock<std::sync::atomic::AtomicU16> = std::sync::OnceLock::new();
+const PREF: &str = "Favorite-HD-Data/reading.txt";
+fn preference() -> &'static std::sync::atomic::AtomicU16 {
+    READING.get_or_init(|| {
+        let mut value = 612; // 100%, adaptive
+        if let Ok(data) = std::fs::read_to_string(PREF) {
+            if let Some((a,b)) = data.trim().split_once(' ') {
+                if let (Ok(p @ 80..=140),Ok(m @ 0..=2)) = (a.parse::<u16>(),b.parse::<u16>()) {
+                    value = p | (m << 8);
+                }
+            }
+        }
+        std::sync::atomic::AtomicU16::new(value)
+    })
+}
+pub fn reading() -> (u8,u8) {
+    let v = preference().load(std::sync::atomic::Ordering::Relaxed);
+    (v as u8,(v >> 8) as u8)
+}
+fn set_reading(p:u8,m:u8) {
+    preference().store(p as u16 | ((m as u16)<<8),std::sync::atomic::Ordering::Relaxed);
+}
+
 impl TextItem {
+    fn dialogue(&self) -> bool {
+        self.w >= 600 && self.h >= 80 && self.text_size1 >= 24 && self.outline_size1 > 0
+    }
+    pub(crate) fn adaptive_luma(&self) -> Option<f32> {
+        if !self.dialogue() || reading().1 != 2 {return None;}
+        let linear = |v:u8| ((v as f32 / 255.0 + 0.055)/1.055).powf(2.4);
+        Some(0.2126*linear(self.color1.get_r())+0.7152*linear(self.color1.get_g())+0.0722*linear(self.color1.get_b()))
+    }
+
     pub fn new() -> Self {
         Self {
             offset_x: 0,
@@ -2363,7 +2396,7 @@ impl TextItem {
         // Place the dark rim behind the script's colored outline. A shadow
         // smaller than that outline would be completely hidden by it.
         let rim = Self::gdi_effect_units_to_pixels(outline);
-        if rim > 0 && size >= 50.0 && color.get_r().min(color.get_g()).min(color.get_b()) >= 200 {
+        if (!self.dialogue() || reading().1 == 1) && rim > 0 && size >= 50.0 && color.get_r().min(color.get_g()).min(color.get_b()) >= 200 {
             let mut ink = ColorItem::black();
             let edge = rim + 1;
             let diag = (edge * 7 + 5) / 10;
@@ -2675,15 +2708,27 @@ impl TextItem {
     }
 
     fn rasterize_full(&mut self, fonts: &FontEnumerator, gaiji: &GaijiManager) -> Result<()> {
-        // AstralAir main and Finale compress dialogue by five pixels, unlike LOG.
-        // Match the body surface, leaving menus, names and saved values alone.
+        let mut gap = self.main_gap_x as i32;
         #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-        if (self.w, self.h, self.text_size1, self.main_gap_x) == (1024, 202, 42, -5)
-            && crate::hd_rewind::game().is_some_and(|g| matches!(g.commit, 0x5c930 | 0x72de6))
-        {
-            return self.rasterize_with_gap(fonts, gaiji, 0, self.text_size1);
+        if (self.w,self.h,self.text_size1,gap)==(1024,202,42,-5)
+            && crate::hd_rewind::game().is_some_and(|g| matches!(g.commit,0x5c930|0x72de6)) {
+            gap=0;
         }
-        self.rasterize_with_gap(fonts, gaiji, self.main_gap_x as i32, self.text_size1)
+        let size = if self.dialogue() {
+            ((self.text_size1 as u16 * reading().0 as u16 + 50)/100).min(255) as u8
+        } else { self.text_size1 };
+        let (old,seen,wait)=(self.total_chars,self.visible_chars,self.next_wait_index);
+        let old_wait=self.wait_points.get(wait).map(|v|v.0);
+        self.rasterize_with_gap(fonts,gaiji,gap,size)?;
+        if old>0 && self.speed!=0 {
+            self.visible_chars = ((seen as u64*self.total_chars as u64)/old as u64) as usize;
+            self.next_wait_index=wait.min(self.wait_points.len());
+            if let Some(&(pos,_))=self.wait_points.get(wait) {
+                if old_wait.is_some_and(|p| seen<=p) {self.visible_chars=self.visible_chars.min(pos);}
+            }
+            self.rebuild_visible_surface_from_cache();
+        }
+        Ok(())
     }
 
     fn rasterize_with_gap(&mut self, fonts: &FontEnumerator, gaiji: &GaijiManager, gap: i32, size: u8) -> Result<()> {
@@ -2723,7 +2768,7 @@ impl TextItem {
         let (main_size, ruby_size) = (crate::font::psx_cell() as f32, crate::font::psx_cell() as f32);
         // Only enlarge outlined dialogue at rasterization time. The logical
         // advances, wrap width, ruby, and small font-menu samples stay unchanged.
-        let boost = if render_scale >= 1.5 && main_size >= 26.0 && self.outline_size1 > 0 {
+        let boost = if (!self.dialogue() || reading().1 != 0) && render_scale >= 1.5 && main_size >= 26.0 && self.outline_size1 > 0 {
             (main_size * 0.09).min(3.0)
         } else {
             0.0
@@ -3133,9 +3178,14 @@ impl TextItem {
 
         // Keep LOG spacing on long pages. Only the current page can shrink.
         // Retry before committing the reveal queue or the visible surface.
-        if gap != self.main_gap_x as i32 && size > 30 && pen_y + main_size as i32 > self.h as i32 {
+        if size > self.text_size1 && pen_y + main_size as i32 > self.h as i32 {
             drop(full_buffer);
-            return self.rasterize_with_gap(fonts, gaiji, gap, size - 4);
+            // Retry only this page; never overwrite the chosen size or script values.
+            return self.rasterize_with_gap(fonts, gaiji, gap, (size-4).max(self.text_size1));
+        }
+        if self.dialogue() && size > 24 && pen_y + main_size as i32 > self.h as i32 {
+            drop(full_buffer);
+            return self.rasterize_with_gap(fonts, gaiji, gap, (size - 4).max(24));
         }
         self.total_chars = total_required_units.max(0) as usize;
         if self.speed == 0 {
@@ -3244,6 +3294,15 @@ impl Default for TextManager {
 }
 
 impl TextManager {
+    pub fn change_reading(&mut self,p:u8,m:u8) -> bool {
+        set_reading(p,m);
+        for item in &mut self.items {
+            if item.loaded && item.dialogue() { item.mark_layout_dirty(); }
+        }
+        if std::fs::create_dir_all("Favorite-HD-Data").is_err() { return false; }
+        std::fs::write(PREF,format!("{} {}",p,m)).is_ok()
+    }
+
     pub fn new() -> Self {
         Self {
             items: vec![TextItem::new(); 32],
@@ -3995,6 +4054,72 @@ mod hidpi_surface_tests {
                     println!("LOG matched {} glyphs", actual.len());
                 }
             }
+        }
+    }
+
+
+    #[cfg(windows)]
+    #[test]
+    fn adaptive_layout() {
+        use crate::script::parser::{Nls, Parser};
+        let Ok(path) = std::env::var("FVP_TEST_CTRL_HCB") else { return };
+        assert!(crate::hd_rewind::detect(&Parser::new(path,Nls::GBK).unwrap()));
+        let bytes = std::fs::read(std::env::var("FVP_TEST_HD_SAVE").unwrap()).unwrap();
+        let state = crate::subsystem::save_state::try_decode_state_chunk_v1(&bytes).unwrap().unwrap();
+        let mut fonts = FontEnumerator::new();
+        let id = fonts.add_font_file(Path::new("C:/Windows/Fonts/msyh.ttc")).unwrap();
+        fonts.set_forced_font(Some(id));
+        let gaiji = GaijiManager::new();
+        for (i,row) in state.motion.text_manager.items.iter().enumerate() {
+            if row.w == 0 { continue; }
+            println!("row {} {}x{} sz={} border={} gap={} len={}",i,row.w,row.h,row.text_size1,row.outline_size1,row.main_gap_x,row.content_text.len());
+            if i != 0 {continue;}
+            let mut item = TextItem::new();
+            item.apply_snapshot_v1(row);
+            item.loaded = true;
+            item.speed = 1;
+            item.set_render_scale(2.0);
+            item.parse_content_text("春天已经来临。");
+            for percent in [80,100,120,140] {
+                set_reading(percent,2);
+                item.mark_layout_dirty();
+                item.rasterize_full(&fonts,&gaiji).unwrap();
+                assert_eq!(item.reveal_queue.len(),7);
+                println!("size {} advance {}",percent,item.reveal_queue[1].rect.x-item.reveal_queue[0].rect.x);
+                item.visible_chars=item.total_chars;
+            }
+            assert_eq!(item.visible_chars,item.total_chars);
+            for mode in [2,1,0] {
+                set_reading(140,mode);
+                item.parse_content_text(&"春".repeat(65));
+                item.rasterize_full(&fonts,&gaiji).unwrap();
+                assert_eq!(item.reveal_queue.len(),65);
+                assert!(item.reveal_queue.iter().all(|q|q.rect.bottom()<=item.surface_height_px as i32));
+                assert_eq!(item.adaptive_luma().is_some(),mode==2);
+                item.visible_chars=item.total_chars/2;
+                set_reading(90,mode);
+                item.mark_layout_dirty();
+                item.rasterize_full(&fonts,&gaiji).unwrap();
+                assert!(item.visible_chars.abs_diff(item.total_chars/2)<3);
+            }
+            set_reading(100,2);
+            // A LOG row uses a separate text buffer and zero extra gap.
+            let mut log=TextItem::new();
+            log.apply_snapshot_v1(row);
+            log.main_gap_x=0;
+            log.loaded=true;
+            log.speed=0;
+            log.set_render_scale(2.0);
+            log.parse_content_text("春天已经来临。");
+            let mut previous=0;
+            for p in [80,100,120,140] {
+                set_reading(p,2);
+                log.mark_layout_dirty();
+                log.rasterize_full(&fonts,&gaiji).unwrap();
+                assert!(log.surface_width_px>previous);
+                previous=log.surface_width_px;
+            }
+            set_reading(100,2);
         }
     }
 
