@@ -58,18 +58,30 @@ fn fs_history(i: VsOut) -> @location(0) vec4<f32> {
   return vec4<f32>(vec3<f32>(mix(old,y,k)),1.0);
 }
 
+fn coverage(uv:vec2<f32>) -> f32 { return textureSampleLevel(t0,scene_sampler,uv,0.0).a; }
+fn light(uv:vec2<f32>) -> f32 { return textureSampleLevel(scene,scene_sampler,uv,0.0).r; }
+
 @fragment
 fn fs_reading(i: VsOut) -> @location(0) vec4<f32> {
-  let ink = textureSample(t0,s0,i.uv);
+  // Text graphs normally use nearest sampling. Use the linear history sampler
+  // for this pass so non-integral scales retain partial pixel coverage.
+  let ink = textureSampleLevel(t0,scene_sampler,i.uv,0.0);
+  if ink.a > 0.999 { return vec4<f32>(ink.rgb,ink.a*i.col.a); }
   let px = 1.0 / vec2<f32>(textureDimensions(t0));
-  let x = vec2<f32>(px.x,0.0);
-  let y = vec2<f32>(0.0,px.y);
-  // Dilate coverage only outside the game's colored stroke.
-  let a = max(textureSampleLevel(t0,s0,i.uv+x,0.0).a,textureSampleLevel(t0,s0,i.uv+y,0.0).a);
-  let b = max(textureSampleLevel(t0,s0,i.uv-x,0.0).a,textureSampleLevel(t0,s0,i.uv-y,0.0).a);
-  let shadow = max(max(a,b),textureSampleLevel(t0,s0,i.uv-1.6*px,0.0).a);
-  if shadow < 0.001 || ink.a > 0.999 { return vec4<f32>(ink.rgb,ink.a*i.col.a); }
-  let bg = textureSampleLevel(scene,scene_sampler,i.screen.xy,0.0).r;
+  let x = vec2<f32>(1.5*px.x,0.0);
+  let y = vec2<f32>(0.0,1.5*px.y);
+  let p = i.uv - 0.18*px;
+  // A tent kernel with bilinear taps, followed by a smooth coverage curve.
+  let axis = coverage(p+x)+coverage(p-x)+coverage(p+y)+coverage(p-y);
+  let diag = coverage(p+x+y)+coverage(p-x+y)+coverage(p+x-y)+coverage(p-x-y);
+  let blurred = (4.0*coverage(p)+2.0*axis+diag)/16.0;
+  let shadow = 1.0-pow(1.0-clamp(blurred,0.0,1.0),8.0);
+  if shadow < 0.001 { return vec4<f32>(ink.rgb,ink.a*i.col.a); }
+  // All fragments belonging to a glyph use the same five backdrop samples.
+  let c=i.col.yz;
+  let d=vec2<f32>(2.0)/vec2<f32>(textureDimensions(scene));
+  let r=vec2<f32>(d.x,-d.y);
+  let bg=(4.0*light(c)+light(c+d)+light(c-d)+light(c+r)+light(c-r))*0.125;
   let fg = i.col.x;
   let contrast = (max(fg,bg)+0.05)/(min(fg,bg)+0.05);
   let weight = mix(0.92,0.15,smoothstep(1.1,7.0,contrast));

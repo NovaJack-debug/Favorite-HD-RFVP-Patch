@@ -1307,6 +1307,8 @@ pub struct TextItem {
     // into an already submitted texture; it does not rebuild the visible surface from column 0
     // every tick. Keep the fully rasterized sentence and the reveal queue here so reveal ticks can
     // append only the delta.
+    // Texture-space cell edges and ink center, retained after transferring pixels.
+    pub(crate) glyph_cells: Vec<[f32;6]>,
     full_buffer: Vec<u8>,
     reveal_queue: Vec<RevealQueueItem>,
     applied_visible_chars: usize,
@@ -1342,7 +1344,12 @@ fn set_reading(p:u8,m:u8) {
 }
 
 impl TextItem {
+    fn speaker(&self) -> bool {
+        matches!((self.w,self.h), (441,57) | (431,162) | (450,162))
+            && self.text_size1 >= 24 && self.outline_size1 > 0
+    }
     fn dialogue(&self) -> bool {
+        if self.speaker() { return true; }
         self.w >= 600 && self.h >= 80 && self.text_size1 >= 24 && self.outline_size1 > 0
     }
     pub(crate) fn adaptive_luma(&self) -> Option<f32> {
@@ -1401,6 +1408,7 @@ impl TextItem {
             pending_wait_ms: 0,
             pending_special_wait: false,
             reveal_carry: 0,
+            glyph_cells: Vec::new(),
             full_buffer: vec![],
             reveal_queue: vec![],
             applied_visible_chars: 0,
@@ -1652,6 +1660,7 @@ impl TextItem {
     }
 
     fn release_surfaces(&mut self) {
+        self.glyph_cells.clear();
         self.pixel_buffer = Vec::new();
         self.full_buffer = Vec::new();
         self.surface_origin_x_px = 0;
@@ -2816,7 +2825,9 @@ impl TextItem {
         self.wait_points.clear();
         self.next_wait_index = 0;
 
-        let queue_reveal_rect = |queue: &mut Vec<RevealQueueItem>,
+        let mut centers = Vec::new();
+        let track = self.dialogue() && reading().1 == 2;
+        let mut queue_reveal_rect = |baseline:i32, queue: &mut Vec<RevealQueueItem>,
                                  total_required_units: &mut i64,
                                  bounds: RectI32,
                                  src: &[u8]| {
@@ -2826,6 +2837,9 @@ impl TextItem {
             }
             let logical_cols = Self::logical_cols_from_actual(rect.w, render_scale);
             *total_required_units += logical_cols as i64;
+            if track {
+                centers.push((baseline, rect.x as f32 + rect.w as f32*0.5, rect.y as f32 + rect.h as f32*0.5));
+            }
             queue.push(RevealQueueItem { rect, logical_cols });
         };
 
@@ -2936,7 +2950,7 @@ impl TextItem {
                         }
                         pen_x = unit_x + gap;
                     }
-                    queue_reveal_rect(
+                    queue_reveal_rect(pen_y,
                         &mut reveal_queue,
                         &mut total_required_units,
                         item_bounds,
@@ -3012,7 +3026,7 @@ impl TextItem {
                         draw_shadow,
                     );
                     pen_x += logical_adv + gap;
-                    queue_reveal_rect(
+                    queue_reveal_rect(pen_y,
                         &mut reveal_queue,
                         &mut total_required_units,
                         bounds,
@@ -3165,7 +3179,7 @@ impl TextItem {
                         ruby_x += logical_adv + self.ruby_gap_x as i32;
                     }
 
-                    queue_reveal_rect(
+                    queue_reveal_rect(pen_y,
                         &mut reveal_queue,
                         &mut total_required_units,
                         item_bounds,
@@ -3178,12 +3192,14 @@ impl TextItem {
 
         // Keep LOG spacing on long pages. Only the current page can shrink.
         // Retry before committing the reveal queue or the visible surface.
-        if size > self.text_size1 && pen_y + main_size as i32 > self.h as i32 {
+        let wrapped_name = self.speaker() && pen_y > self.y as i32 + ruby_block_h;
+        let too_tall = pen_y + main_size as i32 > self.h as i32;
+        if size > self.text_size1 && (too_tall || wrapped_name) {
             drop(full_buffer);
             // Retry only this page; never overwrite the chosen size or script values.
-            return self.rasterize_with_gap(fonts, gaiji, gap, (size-4).max(self.text_size1));
+            return self.rasterize_with_gap(fonts, gaiji, gap, size.saturating_sub(if self.speaker() {1} else {4}).max(self.text_size1));
         }
-        if self.dialogue() && size > 24 && pen_y + main_size as i32 > self.h as i32 {
+        if self.dialogue() && size > 24 && (too_tall || wrapped_name) {
             drop(full_buffer);
             return self.rasterize_with_gap(fonts, gaiji, gap, (size - 4).max(24));
         }
@@ -3195,7 +3211,17 @@ impl TextItem {
         }
 
         if self.speed == 0 {
-            if let Some(bounds) = Self::alpha_bounds(&full_buffer, bw, bh) {
+            if let Some(mut bounds) = Self::alpha_bounds(&full_buffer, bw, bh) {
+                if track {
+                    // Static labels are tightly cropped. Leave transparent texels
+                    // for the filter footprint instead of cutting off the halo.
+                    let right=(bounds.x+bounds.w+3).min(bw as i32);
+                    let bottom=(bounds.y+bounds.h+3).min(bh as i32);
+                    bounds.x=(bounds.x-3).max(0);
+                    bounds.y=(bounds.y-3).max(0);
+                    bounds.w=right-bounds.x;
+                    bounds.h=bottom-bounds.y;
+                }
                 self.surface_origin_x_px = bounds.x.max(0) as u32;
                 self.surface_origin_y_px = bounds.y.max(0) as u32;
                 self.surface_width_px = bounds.w.max(0) as u32;
@@ -3245,6 +3271,29 @@ impl TextItem {
                     self.release_surfaces();
                 }
             }
+        }
+        self.glyph_cells.clear();
+        // Partition each row at the midpoint of adjacent ink bounds. Shared edges
+        // avoid overdraw, including when a dialogue texture is cropped.
+        let (x0,y0)=(self.surface_origin_x_px as f32,self.surface_origin_y_px as f32);
+        let (w,h)=(self.surface_width_px.max(1) as f32,self.surface_height_px.max(1) as f32);
+        let mut top=0.0;
+        let mut start=0;
+        while start<centers.len() {
+            let row=centers[start].0;
+            let end=start+centers[start..].partition_point(|c| c.0==row);
+            let bottom=if end==centers.len() {1.0} else {
+                ((centers[end].0 as f32*render_scale-y0-0.5*(line_h-main_size as i32) as f32*render_scale)/h).clamp(top,1.0)
+            };
+            let mut left=0.0;
+            for j in start..end {
+                let (_,x,y)=centers[j];
+                let right=if j+1==end {1.0} else {((0.5*(x+centers[j+1].1)-x0)/w).clamp(left,1.0)};
+                self.glyph_cells.push([left,top,right,bottom,(x-x0)/w,(y-y0)/h]);
+                left=right;
+            }
+            start=end;
+            top=bottom;
         }
         self.layout_dirty = false;
         Ok(())
@@ -4073,6 +4122,29 @@ mod hidpi_surface_tests {
         for (i,row) in state.motion.text_manager.items.iter().enumerate() {
             if row.w == 0 { continue; }
             println!("row {} {}x{} sz={} border={} gap={} len={}",i,row.w,row.h,row.text_size1,row.outline_size1,row.main_gap_x,row.content_text.len());
+            if i == 5 || i == 8 {
+                let mut name=TextItem::new();
+                name.apply_snapshot_v1(row);
+                name.loaded=true;
+                name.speed=0;
+                name.set_render_scale(2.0);
+                assert!(name.speaker());
+                let mut width=0;
+                for p in [80,100,120,140] {
+                    set_reading(p,2);
+                    name.parse_content_text("真红");
+                    name.rasterize_full(&fonts,&gaiji).unwrap();
+                    assert_eq!(name.glyph_cells.len(),2);
+                    assert!(name.surface_width_px>width);
+                    width=name.surface_width_px;
+                    println!("speaker {} width {}",p,width);
+                }
+                name.parse_content_text("测试很长的人物名字");
+                name.rasterize_full(&fonts,&gaiji).unwrap();
+                assert_eq!(name.glyph_cells.len(),9);
+                assert!(name.glyph_cells.iter().all(|c| c[1]==0.0 && c[3]==1.0));
+                set_reading(100,2);
+            }
             if i != 0 {continue;}
             let mut item = TextItem::new();
             item.apply_snapshot_v1(row);
@@ -4094,6 +4166,7 @@ mod hidpi_surface_tests {
                 item.parse_content_text(&"春".repeat(65));
                 item.rasterize_full(&fonts,&gaiji).unwrap();
                 assert_eq!(item.reveal_queue.len(),65);
+                assert_eq!(item.glyph_cells.len(),if mode==2 {65} else {0});
                 assert!(item.reveal_queue.iter().all(|q|q.rect.bottom()<=item.surface_height_px as i32));
                 assert_eq!(item.adaptive_luma().is_some(),mode==2);
                 item.visible_chars=item.total_chars/2;

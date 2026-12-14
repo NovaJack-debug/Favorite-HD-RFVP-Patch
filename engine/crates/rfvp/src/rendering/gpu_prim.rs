@@ -1124,20 +1124,48 @@ impl GpuPrimRenderer {
             );
         }
 
-        self.ensure_vb_capacity(resources, self.vertices.len() as u32);
         for draw in &mut self.draws {
             if let DrawTextureKey::Graph(id @ 4064..=4095) = draw.tex {
+                let slot=&motion.text_manager.items[(id-4064) as usize];
                 if !draw.additive {
-                    if let Some(luma) = motion.text_manager.items[(id-4064) as usize].adaptive_luma() {
-                        draw.reading=true;
-                        for v in &mut self.vertices[draw.vertex_range.start as usize..draw.vertex_range.end as usize] {
-                            v.color.x=luma;
-                        }
+                    if let Some(luma)=slot.adaptive_luma() {
+                        Self::partition_text(&mut self.vertices,draw,&slot.glyph_cells,luma,self.virtual_size);
                     }
                 }
             }
         }
+        self.ensure_vb_capacity(resources, self.vertices.len() as u32);
         self.vb.write(&resources.queue, &self.vertices);
+    }
+
+    // One batch, six vertices per cell. Interpolate the original quad so clipping,
+    // scaling and transforms apply to both the ink and its backdrop sample center.
+    fn partition_text(vertices:&mut Vec<PosColTexVertex>,draw:&mut DrawItem,
+                      cells:&[[f32;6]],luma:f32,screen:(u32,u32)) {
+        let i=draw.vertex_range.start as usize;
+        let (tl,bl,tr)=(vertices[i+1],vertices[i],vertices[i+5]);
+        let lo=tl.texture_coordinate;
+        let hi=vec2(tr.texture_coordinate.x,bl.texture_coordinate.y);
+        if cells.is_empty() || hi.x<=lo.x || hi.y<=lo.y {return;}
+        let pos=|uv:Vec2| {
+            let t=(uv-lo)/(hi-lo);
+            tl.position+(tr.position-tl.position)*t.x+(bl.position-tl.position)*t.y
+        };
+        let start=vertices.len() as u32;
+        for &[x,y,u,v,cx,cy] in cells {
+            let a=vec2(x,y).max(lo);
+            let b=vec2(u,v).min(hi);
+            if a.x>=b.x || a.y>=b.y {continue;}
+            let center=pos(vec2(cx,cy));
+            let color=vec4(luma,center.x/screen.0 as f32,center.y/screen.1 as f32,tl.color.w);
+            for uv in [vec2(a.x,b.y),a,b,b,a,vec2(b.x,a.y)] {
+                vertices.push(PosColTexVertex{position:pos(uv),color,texture_coordinate:uv});
+            }
+        }
+        if vertices.len() as u32>start {
+            draw.vertex_range=start..vertices.len() as u32;
+            draw.reading=true;
+        }
     }
 
     // Split at the first text draw of each consecutive run. The sampled texture
@@ -1293,7 +1321,7 @@ fn adaptive_gpu() {
     let mut renderer=GpuPrimRenderer::new(res.clone(),dims);
     let mut img=image::RgbaImage::new(96,32);
     for (x,_,p) in img.enumerate_pixels_mut() {
-        if (20..24).contains(&(x%48)) { *p=image::Rgba([255;4]); }
+        if (20..24).contains(&(x%48)) || (40..44).contains(&x) || (52..56).contains(&x) { *p=image::Rgba([255;4]); }
     }
     renderer.graph_cache.insert(4064,GraphGpuEntry{generation:0,texture:GpuTexture::new(&res,&DynamicImage::ImageRgba8(img),None)});
     for (x,w,col,tex) in [
@@ -1302,7 +1330,9 @@ fn adaptive_gpu() {
         (0.,96.,Vec4::ONE,DrawTextureKey::Graph(4064))] {
         renderer.emit_sprite_vertices(Mat4::from_translation(vec3(x,0.,0.)),w,32.,Vec2::ZERO,Vec2::ONE,col,tex,false);
     }
-    renderer.draws[2].reading=true;
+    GpuPrimRenderer::partition_text(&mut renderer.vertices,&mut renderer.draws[2],
+        &[[0.,0.,0.33,1.,0.23,0.5],[0.33,0.,0.66,1.,0.5,0.5],[0.66,0.,1.,1.,0.73,0.5]],1.,dims);
+    assert_eq!(renderer.draws[2].vertex_range.len(),18);
     renderer.root0_draw_end=3;
     renderer.vb.write(&res.queue,&renderer.vertices);
     let mut enc=res.device.create_command_encoder(&Default::default());
@@ -1313,5 +1343,14 @@ fn adaptive_gpu() {
     let at=|x:usize|image[4*(96*16+x)];
     println!("dark: {} {} {} bright: {} {} {}",at(12),at(19),at(21),at(60),at(67),at(69));
     assert!(at(21)>250 && at(69)>250 && at(60)>250);
-    assert!(at(19)<at(12) && at(19)>at(12)*3/4 && at(67)<120);
+    println!("edge {} {} {} {}",at(65),at(66),at(67),at(68));
+    assert!(at(19)<at(12) && at(19)>at(12)*3/4 && at(67)<165);
+    assert!(at(65)>at(66) && at(66)>at(67));
+    // The middle glyph straddles the background boundary. Its two strokes
+    // must attenuate linear light equally even though the backgrounds differ.
+    let linear=|v:u8| ((v as f32/255.0+0.055)/1.055).powf(2.4);
+    let left=linear(at(39))/linear(at(12));
+    let right=linear(at(51))/linear(at(60));
+    println!("split glyph transmission: {} {}",left,right);
+    assert!((left-right).abs()<0.035);
 }
