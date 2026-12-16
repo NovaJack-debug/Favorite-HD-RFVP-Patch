@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Forms;
@@ -10,7 +10,7 @@ internal static class Launcher
     {
         if (args.Length == 1 && args[0] == "--version")
         {
-            Console.WriteLine("1.04");
+            Console.WriteLine("1.09");
             return 0;
         }
         try
@@ -38,4 +38,3 @@ internal static class Launcher
         }
     }
 }
-

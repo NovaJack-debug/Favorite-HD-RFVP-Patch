@@ -4,6 +4,11 @@
 
 [完整更新日志](CHANGELOG.md) · [Ctrl 快进语音处理原理](docs/text-rewind.md)
 
+## 1.09 更新
+
+- 修复《星空的记忆 HD》大窗口播放 OP 时右侧和底部被裁切、小窗口画面未铺满的问题。七作统一使用脚本画布尺寸绘制影片，最后随窗口缩放。
+- 使用原版存档的玩家可通过 [FVP 存档转换器 1.00](https://github.com/NovaJack-debug/FVP-Save-Bridge/releases/tag/1.00) 单独导出进度和剧情槽位。已经在用 RFVP 存档的玩家无需重新转换。
+
 ## 1.08 更新
 
 - 在游戏内按 **Alt + ↑ / ↓** 调整字号，范围 60%～150%，每次 5%。按 **Alt + 主键盘 0** 恢复 100%。姓名、正文和 LOG 跟随设置，长姓名和长段落会按可用空间临时缩小。
@@ -12,15 +17,9 @@
 
 [阅读设置与实现原理](docs/adaptive-text.md)
 
-## 1.07 更新
-
-- 七作按住 Ctrl 快进时，立即停止当前人物语音，并跳过快进期间的新语音。松开后从下一次语音请求恢复，不补播跳过的台词。
-- 快进期间通过 LOG 或 F7 回跳也不会触发语音。背景音乐、环境音和操作音照常播放。
-- [七作全解锁包](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/download/1.07/Favorite-HD-Unlock-7-1.07.zip) 与 1.06 内容相同，已解锁无需重装。
-
 ## 下载与使用
 
-从 [1.08 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.08) 下载主补丁 **Favorite-HD-RFVP-1.08-Windows-x64.zip**。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+从 [1.09 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.09) 下载主补丁 **Favorite-HD-RFVP-1.09-Windows-x64.zip**。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
 
 播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
 
@@ -66,7 +65,7 @@
 
 ## 存档兼容性
 
-原版手动存档不能直接在 RFVP 读取。已有原版通关进度时，可在首次启动前按[使用说明](使用说明.md#存档与卸载)导入全局进度。导入不会转换手动槽位或补建历史快照。原版和补丁各自保存进度。
+原版手动存档不能直接在 RFVP 读取。可用 [FVP 存档转换器 1.00](https://github.com/NovaJack-debug/FVP-Save-Bridge/releases/tag/1.00) 尝试恢复剧情，转换前请备份。已有原版通关进度时，可在首次启动前按[使用说明](使用说明.md#存档与卸载)导入全局进度。导入不会转换手动槽位或补建历史快照。原版和补丁各自保存进度。
 
 ## 分支与技术文档
 
@@ -105,6 +104,7 @@ python fix-fonts.py --source 原字体目录 构建副本/crates/rfvp/src/subsys
 
 ## 友情链接
 
+- [FVP 存档转换器](https://github.com/NovaJack-debug/FVP-Save-Bridge)
 - [樱花萌放高清补丁](https://github.com/NovaJack-debug/Sakura-1440p-patch)
 - [FVP 文本回跳补丁](https://github.com/NovaJack-debug/fvp-text-jump)
 
