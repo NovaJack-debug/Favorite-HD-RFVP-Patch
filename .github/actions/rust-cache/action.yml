@@ -1,0 +1,40 @@
+name: Cache Windows Rust dependencies
+description: Share Cargo downloads and compiled dependencies between checks and release builds
+runs:
+  using: composite
+  steps:
+    - name: Identify Rust toolchain and configure Cargo
+      shell: pwsh
+      id: rust
+      run: |
+        $rust = rustc --version
+        if ($LASTEXITCODE) { throw 'rustc unavailable' }
+        "compiler=$rust" >> $env:GITHUB_OUTPUT
+        "CARGO_TARGET_DIR=$env:RUNNER_TEMP\favorite-target" >> $env:GITHUB_ENV
+        "RUST_BACKTRACE=1" >> $env:GITHUB_ENV
+    - name: Restore Cargo downloads and compiled dependencies
+      id: cache
+      uses: actions/cache@v5
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          ~/.cargo/git/db
+          ${{ runner.temp }}/favorite-target
+          !${{ runner.temp }}/favorite-target/**/rfvp.exe
+          !${{ runner.temp }}/favorite-target/**/rfvp-*
+          !${{ runner.temp }}/favorite-target/**/librfvp-*
+        key: rfvp-v1-${{ runner.os }}-${{ runner.arch }}-gnu-${{ steps.rust.outputs.compiler }}-${{ hashFiles('UPSTREAM', 'build/upstream/Cargo.lock', 'engine/Cargo.lock', 'engine/crates/rfvp/Cargo.toml') }}
+        restore-keys: |
+          rfvp-v1-${{ runner.os }}-${{ runner.arch }}-gnu-${{ steps.rust.outputs.compiler }}-
+    - name: Report cache status
+      shell: pwsh
+      env:
+        CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+      run: |
+        $result = switch ($env:CACHE_HIT) {
+          'true' { 'exact hit' }
+          'false' { 'restored compatible cache' }
+          default { 'cold build' }
+        }
+        "Rust cache: $result" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append

@@ -1,9 +1,17 @@
+use crate::rfvp_audio::{AudioManager, CommandBackend};
 use crate::script::context::ThreadState;
 use crate::script::parser::{Parser, Syscall};
 use crate::subsystem::resources::thread_manager::ThreadManager;
 use crate::subsystem::world::GameData;
 use crate::vm_runner::VmRunner;
 use std::sync::Arc;
+
+// Scheduler tests only need to record audio commands. Opening a Windows output
+// device makes unrelated VM tests depend on the runner's audio configuration.
+fn test_game() -> GameData {
+    let audio = AudioManager::with_backend(Box::new(CommandBackend::new()));
+    GameData::with_audio_manager(Arc::new(audio))
+}
 
 fn parser(bytes: Vec<u8>) -> Parser {
     let mut parser = Parser::default();
@@ -28,7 +36,7 @@ fn stopping_gallery_helpers_does_not_split_a_frame() {
     let mut runner = VmRunner::new(ThreadManager::new());
     runner.start_main(0);
     runner.thread_manager_mut().thread_start(11, 10);
-    let mut game = GameData::default();
+    let mut game = test_game();
     runner.tick(&mut game, &mut parser, 16).unwrap();
     assert_eq!(runner.thread_manager().contexts[0].get_pc(), 13);
     assert_eq!(
@@ -45,7 +53,7 @@ fn exiting_self_or_main_stops_the_caller() {
         let mut runner = VmRunner::new(ThreadManager::new());
         runner.start_main(0);
         runner.thread_manager_mut().thread_start(1, 3);
-        let mut game = GameData::default();
+        let mut game = test_game();
         runner.tick(&mut game, &mut parser, 16).unwrap();
         assert_eq!(
             runner.thread_manager().get_context_status(1),
@@ -69,7 +77,7 @@ fn text_completion_does_not_resurrect_an_exited_coroutine() {
     runner
         .thread_manager_mut()
         .set_context_status(15, ThreadState::CONTEXT_STATUS_TEXT);
-    let mut game = GameData::default();
+    let mut game = test_game();
     game.motion_manager.text_manager.arm_sync_print_wait(0, 15);
     runner.tick(&mut game, &mut parser, 16).unwrap();
     assert_eq!(
@@ -94,7 +102,7 @@ fn text_completion_does_not_resurrect_an_exited_coroutine() {
 fn text_completion_only_releases_text_wait() {
     let mut parser = parser(vec![3, 0, 0]);
     let mut runner = VmRunner::new(ThreadManager::new());
-    let mut game = GameData::default();
+    let mut game = test_game();
     for (id, state) in [
         (1, ThreadState::CONTEXT_STATUS_TEXT),
         (2, ThreadState::CONTEXT_STATUS_SLEEP),
@@ -120,7 +128,7 @@ fn coroutine_restart_cancels_previous_text_waiters() {
     let mut parser = parser(vec![3, 0, 0]);
     let mut runner = VmRunner::new(ThreadManager::new());
     runner.start_main(0);
-    let mut game = GameData::default();
+    let mut game = test_game();
     game.motion_manager.text_manager.arm_sync_print_wait(0, 15);
     game.motion_manager.text_manager.arm_sync_print_wait(1, 16);
     game.thread_wrapper.thread_start(15, 0);
