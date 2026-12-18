@@ -1,4 +1,4 @@
-//! Sakura LOG row bindings. RFVP history index zero is the newest completed row.
+//! Favorite HD LOG row bindings. RFVP history index zero is the newest completed row.
 use std::collections::{HashSet, VecDeque};
 use std::io::{Read, Write};
 use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
@@ -109,9 +109,9 @@ pub(crate) struct History {
     changed: Arc<AtomicBool>,
 }
 
-#[path = "sakura_rewind_archive.rs"]
+#[path = "rewind_archive.rs"]
 mod archive;
-#[path = "sakura_rewind_store.rs"]
+#[path = "rewind_store.rs"]
 mod store;
 
 // A voice may outlive its line. Only replay it when it belongs to the
@@ -269,7 +269,7 @@ impl History {
             pc @ (0x8af07 | 0x8af2f | 0x8af57 | 0x8af7f | 0x8afa7)
                 if game.inputs_manager.get_input_down() & 16 != 0 => {
                 if let Some(row) = voice_row(game) {
-                    tm.contexts[tid as usize].set_sakura_row_hit((pc - 0x8af07) / 40 == row as usize);
+                    tm.contexts[tid as usize].set_hd_row_hit((pc - 0x8af07) / 40 == row as usize);
                 }
                 return Ok(false);
             }
@@ -284,7 +284,7 @@ impl History {
                 if let Some(age) = age {
                     if self.restore(age + 1, game, tm)? { return Ok(true); }
                 }
-                tm.contexts[tid as usize].skip_sakura_log_voice();
+                tm.contexts[tid as usize].skip_hd_log_voice();
                 return Ok(false);
             }
             _ => return Ok(false),
@@ -300,13 +300,13 @@ impl History {
         self.record_state(game, state)
     }
     fn record_state(&mut self, game: &GameData, state: SaveStateSnapshotV1) -> Result<()> {
-                let extension = snapshot_codec::encode(&SakuraStateRef {
+                let extension = snapshot_codec::encode(&HdStateRef {
                     camera: game.motion_manager.camera_snapshot(),
                     history: &game.history_manager,
                     fades: game.motion_manager.capture_active_fades(),
                 })?;
                 let mut bytes = Vec::new();
-                append_sakura_state(&mut bytes, &extension)?;
+                append_hd_state(&mut bytes, &extension)?;
                 append_state_chunk_v1(&mut bytes, &state)?;
                 let text = game.history_manager.current_content().unwrap_or(game.save_manager.get_current_script_content());
                 self.record(bytes, text.chars().take(88).collect())?;
@@ -330,7 +330,7 @@ impl History {
         };
         anyhow::ensure!(bytes.len() as u64 <= MAX_RAW, "oversized rewind snapshot");
         let Some(mut state) = try_decode_state_chunk_v1(bytes)? else { return Ok(false) };
-        let Some((camera, extra)) = read_sakura_state(bytes)? else { return Ok(false) };
+        let Some((camera, extra)) = read_hd_state(bytes)? else { return Ok(false) };
         // Filter before apply starts the audio backend, including for legacy points.
         if crate::hd_rewind::game().is_some() {
             let target = extra.history.current_voice();
@@ -477,8 +477,8 @@ mod tests {
 
     #[test]
     fn camera_and_primitives_from_scene_save_round_trip() {
-        let Ok(path) = std::env::var("SAKURA_CAMERA_TEST_SAVE") else { return };
-        let root = std::env::var("SAKURA_CAMERA_TEST_GAME").unwrap();
+        let Ok(path) = std::env::var("FAVORITE_HD_CAMERA_TEST_SAVE") else { return };
+        let root = std::env::var("FAVORITE_HD_CAMERA_TEST_GAME").unwrap();
         let mut game = GameData::default();
         game.vfs = crate::subsystem::resources::vfs::Vfs::from_dir_ignoring_pack(
             crate::script::parser::Nls::ShiftJIS,
@@ -486,7 +486,7 @@ mod tests {
         ).unwrap();
         let bytes = std::fs::read(path).unwrap();
         let state = try_decode_state_chunk_v1(&bytes).unwrap().unwrap();
-        let (camera, _) = read_sakura_state(&bytes).unwrap().unwrap();
+        let (camera, _) = read_hd_state(&bytes).unwrap().unwrap();
         let expected = camera.unwrap().debug_dump();
         let mut tm = ThreadManager::new();
         let mut history = History::default();
@@ -631,11 +631,11 @@ mod tests {
         let mut tm = ThreadManager::new();
         game.history_manager.set_content("queued".into());
         let mut bytes = Vec::new();
-        let extra = snapshot_codec::encode(&SakuraStateRef {
+        let extra = snapshot_codec::encode(&HdStateRef {
             camera: game.motion_manager.camera_snapshot(), history: &game.history_manager,
             fades: game.motion_manager.capture_active_fades(),
         }).unwrap();
-        append_sakura_state(&mut bytes, &extra).unwrap();
+        append_hd_state(&mut bytes, &extra).unwrap();
         let state = SaveStateSnapshotV1::capture_with_vm(&mut game, tm.capture_snapshot_v1());
         append_state_chunk_v1(&mut bytes, &state).unwrap();
         // Deliberately leave the point unsubmitted, so the worker cannot win the race.

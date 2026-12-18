@@ -1,0 +1,32 @@
+{
+  "Id": "Hoshimemo_HD",
+  "Title": "星空的记忆 HD",
+  "JP": "Hoshimemo_HD.hcb",
+  "CN": ".Hoshimemo_HD.hcb",
+  "Exe": "Hoshimemo_HD.exe",
+  "First": 1611,
+  "Count": 1456,
+  "Packs": [
+    "graph",
+    "graph_bg",
+    "graph_bs",
+    "graph_vis",
+    "bgm",
+    "bgm2",
+    "se",
+    "se_env",
+    "se_sys",
+    "voice",
+    "graph_vis1",
+    "graph_vis2",
+    "voice2"
+  ],
+  "Menu": {
+    "Exit": 228429,
+    "Current": 556433,
+    "List": 569630
+  },
+  "Gallery": {
+    "Kind": "Native"
+  }
+}

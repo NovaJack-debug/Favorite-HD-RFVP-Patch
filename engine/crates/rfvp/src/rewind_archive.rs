@@ -156,7 +156,7 @@ mod tests {
         use crate::host_api::std_fs::StdDir;
         use crate::script::parser::Nls;
         use crate::subsystem::{resources::thread_manager::ThreadManager, world::GameData, save_state::*};
-        const CHILD: &str = "SAKURA_REWIND_ARCHIVE_TEST_CHILD";
+        const CHILD: &str = "FAVORITE_HD_REWIND_ARCHIVE_TEST_CHILD";
         let child = std::env::var_os(CHILD);
         let hd = std::env::var("FVP_TEST_CONTINUE_HCB").ok().map(|file| {
             let script = crate::script::parser::Parser::new(file, Nls::GBK).unwrap();
@@ -167,9 +167,9 @@ mod tests {
             if std::env::var_os("FVP_TEST_QUICK").is_some() { 902 } else { 905 }
         } else { 1 };
         let path = child.as_ref().map(std::path::PathBuf::from).unwrap_or_else(||
-            std::env::temp_dir().join(format!("sakura-rewind-test-{}", std::process::id())));
+            std::env::temp_dir().join(format!("favorite-rewind-test-{}", std::process::id())));
         let mut game = GameData::default();
-        game.save_manager.sakura_text_jump = true;
+        game.save_manager.hd_text_jump = true;
         game.save_manager.history_dir = Some(path.join("rewind-history"));
         game.save_manager.set_storage(Some(Arc::new(StdDir::new(&path))));
         let mut tm = ThreadManager::new();
@@ -200,7 +200,7 @@ mod tests {
         game.history_manager.push();
         game.save_manager.prepared_rewind = hist;
         let state = SaveStateSnapshotV1::capture_with_vm(&mut game, tm.capture_snapshot_v1());
-        game.save_manager.prepare_sakura_state(SakuraStateRef {
+        game.save_manager.prepare_hd_state(HdStateRef {
             camera: game.motion_manager.camera_snapshot(), history: &game.history_manager,
             fades: game.motion_manager.capture_active_fades(),
         }).unwrap();
@@ -208,7 +208,7 @@ mod tests {
         game.save_manager.finalize_save_write(Nls::ShiftJIS, 1, 1, &[0;4], Some(&state)).unwrap();
         assert!(path.join(format!("rewind-history/{slot:03}.idx")).exists());
         let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "vm_runner::sakura_rewind::archive::tests::fresh_process_restores_the_saved_dialogue"])
+            .args(["--exact", "vm_runner::rewind::archive::tests::fresh_process_restores_the_saved_dialogue"])
             .env(CHILD, &path).status().unwrap();
         assert!(status.success());
         std::fs::remove_file(path.join(format!("save/rfvp_s{slot:03}.bin"))).unwrap();

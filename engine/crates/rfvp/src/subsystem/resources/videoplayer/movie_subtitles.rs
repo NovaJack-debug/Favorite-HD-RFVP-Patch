@@ -6,12 +6,12 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use anyhow::{ensure, Context, Result};
 
 #[derive(Debug)]
-pub(super) struct SakuraOpSubtitles {
+pub(super) struct MovieOpSubtitles {
     pub(super) root: PathBuf,
     pub(super) version_020: bool,
 }
 
-impl SakuraOpSubtitles {
+impl MovieOpSubtitles {
     pub(super) fn for_movie(&self, name: &str) -> Option<SubtitleTrack> {
         let filenames: &[&str] = match (name, self.version_020) {
             ("movie/01.wmv", false) => &["vd1.ass", "vd1_v1.ass", "vd1_v2.ass"],

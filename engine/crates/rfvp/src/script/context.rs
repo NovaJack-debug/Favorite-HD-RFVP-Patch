@@ -1068,13 +1068,13 @@ impl Context {
     }
 
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    pub(crate) fn skip_sakura_log_voice(&mut self) {
+    pub(crate) fn skip_hd_log_voice(&mut self) {
         // The original handler joins here after activating a history row.
         self.cursor = crate::hd_rewind::game().map_or(0x8b252, |g| g.click + 0x32);
     }
 
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    pub(crate) fn set_sakura_row_hit(&mut self, hit: bool) {
+    pub(crate) fn set_hd_row_hit(&mut self, hit: bool) {
         self.return_value = if hit { Variant::True } else { Variant::Nil };
     }
 

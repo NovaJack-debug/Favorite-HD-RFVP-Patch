@@ -14,7 +14,7 @@ mod audio_player;
 #[cfg(all(not(feature = "no_std"), feature = "gpu-render"))]
 mod boot;
 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
-mod sakura_patch;
+mod startup_diagnostics;
 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
 mod hd_rewind;
 #[cfg(all(not(feature = "no_std"), feature = "gpu-render"))]
@@ -115,10 +115,21 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 #[cfg(all(not(feature = "no_std"), feature = "gpu-render"))]
 fn main() -> Result<()> {
+    #[cfg(all(windows, not(feature = "old_school")))]
+    if std::env::var_os("FAVORITE_HD_LOG").is_some() {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            // Keep the location for diagnostics without copying script text or save data.
+            if let Some(loc) = info.location() {
+                startup_diagnostics::log_player_error(&format!("播放器异常 {}:{}", loc.file(), loc.line()));
+            }
+            previous(info);
+        }));
+    }
     let result = run_desktop();
     #[cfg(all(windows, not(feature = "old_school")))]
     if let Err(error) = &result {
-        sakura_patch::show_startup_error(error);
+        startup_diagnostics::show_startup_error(error);
     }
     result
 }
@@ -132,14 +143,6 @@ fn run_desktop() -> Result<()> {
         set_base_path(project_dir);
     }
     let nls = args.nls;
-    #[cfg(all(windows, not(feature = "old_school")))]
-    let patch = sakura_patch::SakuraPatch::detect(args.project_dir.as_deref())?;
-    #[cfg(all(windows, not(feature = "old_school")))]
-    let parser = match &patch {
-        Some(patch) => patch.load_script()?,
-        None => load_script(nls)?,
-    };
-    #[cfg(not(all(windows, not(feature = "old_school"))))]
     let parser = load_script(nls)?;
     let title = parser.get_title();
     let size = parser.get_screen_size();
@@ -152,12 +155,6 @@ fn run_desktop() -> Result<()> {
         .with_window_size(size)
         .with_parser(parser)
         .with_text_hidpi_enabled(args.text_hidpi);
-    #[cfg(all(windows, not(feature = "old_school")))]
-    if let Some(patch) = patch {
-        let app = patch.configure(app.with_system_font(true))?;
-        (*app.build()?).run();
-        return Ok(());
-    }
     app.with_vfs(nls)?.with_system_font(args.system_font).run();
 
     // handle.shutdown();

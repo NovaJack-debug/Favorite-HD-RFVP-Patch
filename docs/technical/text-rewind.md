@@ -14,5 +14,14 @@ F7 从当前会话保留的快照建立列表。快照按内容边界分块后�
 
 《星辰恋曲》本篇和 Finale 的 LOG 分别从 0x9F6C8 和 0xBD8BF 开始检测行命中。选中行的全局变量分别为 0x4D3 和 0x517。以该变量编号加 11 查找显示槽位，再加 8（相对于选中行变量）查找历史序号。两作回跳时清空快进变量 125。只有行、提交、等待与点击指令均符合特征时才启用此映射。
 
-核心源码在 engine/crates/rfvp/src 的 hd_rewind.rs、sakura_rewind.rs、sakura_rewind_archive.rs、sakura_rewind_store.rs 和 rewind_picker.rs。
+核心源码在 engine/crates/rfvp/src 的 hd_rewind.rs、rewind.rs、rewind_archive.rs、rewind_store.rs 和 rewind_picker.rs。
 
+## 移植与验收
+
+核心文件位于 engine/crates/rfvp/src，主要入口为 hd_rewind.rs、rewind.rs、rewind_archive.rs、rewind_store.rs、rewind_picker.rs 和 subsystem/save_state.rs。
+
+先定位 LOG 命中、提交和等待指令，再连接快照捕获与恢复。保留 RFVJ、RFJ2 和旧存档读取路径。
+
+**验收**　点击 LOG 正文，按 F7 回跳，交替保存 902 和 905 并重启读档。检查历史独立、语音匹配与旧档载入。
+
+**限制**　只可回到已捕获且尚未回收的记录。不会为导入的原版进度自动补建历史。

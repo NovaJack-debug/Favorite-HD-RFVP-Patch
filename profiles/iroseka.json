@@ -1,0 +1,44 @@
+{
+  "Id": "iroseka",
+  "Title": "五彩斑斓的世界 HD",
+  "JP": "iroseka.hcb",
+  "CN": ".iroseka.hcb",
+  "Exe": "iroseka_HD.exe",
+  "First": 1549,
+  "Count": 1471,
+  "Packs": [
+    "graph",
+    "graph_bg",
+    "graph_bs",
+    "graph_vis",
+    "bgm",
+    "bgm2",
+    "se",
+    "se_env",
+    "se_sys",
+    "voice",
+    "graph_vis1",
+    "graph_vis2"
+  ],
+  "Menu": {
+    "Exit": 147402,
+    "Current": 462389,
+    "List": 475093
+  },
+  "Gallery": {
+    "Kind": "Trilogy",
+    "Renderer": 292013,
+    "Sites": [
+      214279,
+      214900,
+      215003,
+      215150,
+      215292,
+      215549,
+      215705,
+      215888,
+      216071,
+      422572
+    ]
+  }
+}

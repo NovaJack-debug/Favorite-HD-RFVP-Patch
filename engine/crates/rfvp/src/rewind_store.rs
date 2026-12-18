@@ -212,7 +212,7 @@ mod tests {
     use super::*;
     #[test]
     fn slots_share_blocks_and_eviction_preserves_regular_saves() -> Result<()> {
-        let dir = std::env::temp_dir().join(format!("sakura-shared-store-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("favorite-shared-store-test-{}", std::process::id()));
         fs::create_dir(&dir)?;
         let first = dir.join("rfvp_s001.bin");
         let second = dir.join("rfvp_s002.bin");

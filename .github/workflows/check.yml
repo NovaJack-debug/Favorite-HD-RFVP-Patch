@@ -1,0 +1,46 @@
+name: Windows build and checks
+on:
+  push:
+    branches: [main, hd-text, adaptive-text, text-rewind, gallery-zoom, window-icons]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check repository and local links
+        shell: powershell
+        run: ./tests/Test-Repository.ps1
+      - name: Check shared files on all six branches
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: ./tools/Check-Branches.ps1 -Prefix origin/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare build dependencies
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          python -m pip install fonttools==4.69.1
+          $rev = (Get-Content ./UPSTREAM -Raw).Trim()
+          if ($rev -notmatch '^[a-f0-9]{40}$') { throw 'Invalid revision' }
+          "RFVP_REV=$rev" >> $env:GITHUB_ENV
+      - uses: actions/checkout@v4
+        with:
+          repository: xmoezzz/rfvp
+          ref: ${{ env.RFVP_REV }}
+          path: build/upstream
+          persist-credentials: false
+      - name: Build, run regression tests and verify packages
+        run: ./tools/Build-HD.ps1 -Upstream ./build/upstream -Output ./dist -Test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-test-${{ github.sha }}
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error

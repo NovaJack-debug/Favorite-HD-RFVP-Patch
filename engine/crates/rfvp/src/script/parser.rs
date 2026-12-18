@@ -120,7 +120,7 @@ unsafe impl Sync for Parser {}
 
 impl Parser {
     /// Verify the VM's saved cursor and call frames against this script's
-    /// instruction boundaries before restoring a Sakura save.
+    /// instruction boundaries before restoring a Favorite HD save.
     #[cfg(all(windows, feature = "gpu-render", not(feature = "old_school")))]
     pub(crate) fn accepts_saved_addresses(&self, mut addresses: Vec<usize>) -> bool {
         let code = &self.buffer[..self.sys_desc_offset as usize];
