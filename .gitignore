@@ -4,3 +4,23 @@ font-cache/
 *.zip
 target/
 __pycache__/
+
+# Local builds, runtime data and saves
+/dist/
+/build/
+Favorite-HD/
+Favorite-HD-Data/
+rewind-history/
+save/
+*.before-unlock
+*.log
+*.dmp
+*.hcb
+*.chb
+*.bak
+*.tmp
+*.pdb
+*.pyc
+.vs/
+.vscode/
+Thumbs.db

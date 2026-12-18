@@ -1,9 +1,9 @@
-﻿param([byte[]]$Bytes)
+﻿param([byte[]]$Bytes,$Gallery)
 $ErrorActionPreference='Stop'
 # Album mode 6 enters here after the shared mode switch has cleared graph 2503.
 # Preserve the original setup call, then bind a transparent, unrendered marker.
-$entry=0x83cb8
-if([BitConverter]::ToString($Bytes,0x83ca6,23) -ne '01-00-00-0B-C4-09-0E-09-61-5F-6D-61-73-5F-70-31-00-08-02-D3-D1-08-00'){
+$entry=[int]$Gallery.Entry
+if([BitConverter]::ToString($Bytes,[int]$Gallery.Signature,23) -ne '01-00-00-0B-C4-09-0E-09-61-5F-6D-61-73-5F-70-31-00-08-02-D3-D1-08-00'){
     throw 'Unsupported EH standing-art mode initializer.'
 }
 $path=[Text.Encoding]::ASCII.GetBytes("graph/a_bus_s1"+[char]0)

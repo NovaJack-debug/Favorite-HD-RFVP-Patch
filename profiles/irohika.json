@@ -1,0 +1,45 @@
+{
+  "Id": "irohika",
+  "Title": "五彩斑斓的曙光 HD",
+  "JP": "irohika.hcb",
+  "CN": ".irohika.hcb",
+  "Exe": "irohika_HD.exe",
+  "First": 1661,
+  "Count": 1536,
+  "Packs": [
+    "graph",
+    "graph_bg",
+    "graph_bs",
+    "graph_vis",
+    "bgm",
+    "bgm2",
+    "se",
+    "se_env",
+    "se_sys",
+    "voice",
+    "graph_vis1",
+    "graph_vis2",
+    "graph_vis3"
+  ],
+  "Menu": {
+    "Exit": 183116,
+    "Current": 529469,
+    "List": 542173
+  },
+  "Gallery": {
+    "Kind": "Trilogy",
+    "Renderer": 334359,
+    "Sites": [
+      255741,
+      256393,
+      256527,
+      256674,
+      256816,
+      257073,
+      257229,
+      257443,
+      257657,
+      489652
+    ]
+  }
+}

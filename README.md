@@ -1,41 +1,31 @@
-# Favorite HD RFVP Patch
+# Favorite HD · 官方立绘鉴赏（gallery-zoom）
 
-基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放、拖动与旋转。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星辰恋曲的白色永恒 HD》《星辰恋曲的白色永恒 Finale HD》。本项目由 AI 编写。
+只在官方立绘鉴赏内缩放、拖动和旋转。保留原有背景、菜单及剧情镜头。
 
-## 下载与使用
+[下载最新正式版 · Windows x64](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/latest) · [主线与实机截图](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch) · [全部分支](docs/branches.md)
 
-从 [1.06 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.06) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+这是可独立构建的功能参考分支。玩家请下载主线整合包。专题构建仅供验证，测试前请使用独立游戏副本。
 
-播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
+支持《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星辰恋曲的白色永恒 HD》《星辰恋曲的白色永恒 Finale HD》。
 
-在官方立绘鉴赏中将鼠标放到旋转中心，按 Q 逆时针或 E 顺时针旋转，每次 5°。滚轮缩放，中键拖动，Home 恢复角度、位置和大小。
+## 实现与移植
 
-## 分支与技术文档
+主要入口为 rendering/portrait_view.rs、rendering/gpu_prim.rs、subsystem/resources/vfs.rs 和 scripts/adapters 的鉴赏适配器。
 
-main 和 Release 提供三合一版本。独立源码分支为 [gallery-zoom](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/gallery-zoom)、[hd-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/hd-text)、[text-rewind](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/text-rewind)。
+逐作确认入口标记和指令签名。只给身体及配套表情应用同一变换。退出时清理视图，Finale 另查本篇资源。
 
-- [立绘鉴赏缩放、拖动与旋转的实现原理](docs/gallery-zoom.md)
+不在剧情或 CG 鉴赏里启用立绘操作。缺少普通距离素材时沿用游戏自带近景。
 
-## 构建当前分支
+## 验证方法
 
-在 Windows x64 准备 Rust 和 RFVP 的原生构建依赖，取得 [RFVP 基线源码](https://github.com/xmoezzz/rfvp/tree/1f0c2795f26e3a7d705980f7de2a8891a513281c)，将本分支 engine 目录的内容覆盖到构建副本根目录。
+滚轮缩放，中键拖动，Q / E 旋转，Home 复位。右键退出再进入，确认视角复位。切换 CG 差分时检查过渡。
 
-在引擎构建副本根目录运行 `cargo build --release --locked -p rfvp --bin rfvp --target x86_64-pc-windows-gnu`。在游戏目录下新建 Favorite-HD 文件夹，将产出的 rfvp.exe 命名为 FVP-Player.exe 放入其中，并放入本分支根目录的所有 PS1、JSON、NVSG 和 CS 文件。把 Start.cmd 和编译生成的 Favorite-HD.exe 放到 HCB 旁。图形启动器可用 Windows 自带的 .NET Framework C# 编译器构建。
+共用启动器支持汉化脚本单独启动。日文模式仍需原版 HCB。用 `Start.cmd --check` 检查安装，反馈前请遮盖日志中的个人路径。
 
-```bat
-"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /out:Favorite-HD.exe tools\Launcher.cs
-```
+## 开发文档
 
-项目使用 [MPL-2.0](LICENSE)，第三方组件保留 [licenses](licenses) 中的原许可。
+[官方立绘鉴赏](docs/technical/gallery-zoom.md) · [启动检查与错误码](docs/troubleshooting/startup.md)
 
-## 致谢
+[构建和测试](docs/build.md) · [分支维护](docs/branches.md) · [MPL-2.0](LICENSE) · [第三方许可](licenses)
 
-- [RFVP](https://github.com/xmoezzz/rfvp) 提供 FVP 虚拟机和渲染引擎。
-- [fontTools](https://github.com/fonttools/fonttools) 用于检查及修复构建时嵌入的字体。
-- [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw) 提供 Windows x64 发行版使用的链接工具链。
-- [ShinkiEMU](https://github.com/Project-Shinkirou/ShinkiEMU) 提供引擎继承的兼容资料。
-
-## 友情链接
-
-- [樱花萌放高清补丁](https://github.com/NovaJack-debug/Sakura-1440p-patch)
-- [FVP 文本回跳补丁](https://github.com/NovaJack-debug/fvp-text-jump)
+基于 [RFVP](https://github.com/xmoezzz/rfvp)，本项目由 AI 编写。

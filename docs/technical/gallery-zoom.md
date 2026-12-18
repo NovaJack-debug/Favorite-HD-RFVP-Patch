@@ -27,4 +27,14 @@ M' = T(t') × Rz(θ + Δθ) × S(scale) × M
 
 原先落在 p 的点经过变换仍位于 p。旋转角按 72 个整数步取模，每帧从步数计算旋转矩阵，避免反复累乘模型矩阵。身体和表情都使用同一个变换。只对 graph_bs/ 下的立绘左乘矩阵，背景和菜单保留原矩阵。
 
-实现见 [portrait_view.rs](../engine/crates/rfvp/src/rendering/portrait_view.rs)。单元测试 portrait_view_rotation 检查先缩放和平移再旋转 90°、反向旋转、固定点、背景隔离、复位和退出重进。
+实现见 [portrait_view.rs](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/blob/gallery-zoom/engine/crates/rfvp/src/rendering/portrait_view.rs)。单元测试 portrait_view_rotation 检查先缩放和平移再旋转 90°、反向旋转、固定点、背景隔离、复位和退出重进。
+
+## 移植与验收
+
+核心文件位于 engine/crates/rfvp/src，主要入口为 rendering/portrait_view.rs、rendering/gpu_prim.rs、subsystem/resources/vfs.rs 和 scripts/adapters 的鉴赏适配器。
+
+逐作确认入口标记和指令签名。只给身体及配套表情应用同一变换。退出时清理视图，Finale 另查本篇资源。
+
+**验收**　滚轮缩放，中键拖动，Q / E 旋转，Home 复位。右键退出再进入，确认视角复位。切换 CG 差分时检查过渡。
+
+**限制**　不在剧情或 CG 鉴赏里启用立绘操作。缺少普通距离素材时沿用游戏自带近景。

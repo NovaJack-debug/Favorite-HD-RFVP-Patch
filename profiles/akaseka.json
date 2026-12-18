@@ -1,0 +1,43 @@
+{
+  "Id": "akaseka",
+  "Title": "你朱眸里的五彩世界 HD",
+  "JP": "akaseka.hcb",
+  "CN": ".akaseka.hcb",
+  "Exe": "akaseka_HD.exe",
+  "First": 1690,
+  "Count": 1978,
+  "Packs": [
+    "graph",
+    "graph_bg",
+    "graph_bs",
+    "graph_vis",
+    "bgm",
+    "bgm2",
+    "se",
+    "se_env",
+    "se_sys",
+    "voice",
+    "graph_vis1"
+  ],
+  "Menu": {
+    "Exit": 228275,
+    "Current": 531590,
+    "List": 544293
+  },
+  "Gallery": {
+    "Kind": "Trilogy",
+    "Renderer": 355813,
+    "Sites": [
+      278166,
+      278814,
+      278948,
+      279095,
+      279237,
+      279494,
+      279650,
+      279864,
+      280078,
+      491589
+    ]
+  }
+}
