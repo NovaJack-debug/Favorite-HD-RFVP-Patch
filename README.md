@@ -1,8 +1,21 @@
 # Favorite HD RFVP Patch
 
-基于 RFVP 为 FAVORITE 社 HD 作品实现立绘鉴赏缩放、拖动与旋转、高清文字和文本回跳，支持高 DPI 窗口缩放和原版游戏图标。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星辰恋曲的白色永恒 HD》《星辰恋曲的白色永恒 Finale HD》。本项目由 AI 编写。
+为 FAVORITE 社七款 HD 作品提供**文字、立绘和 CG 高清显示**，支持立绘鉴赏缩放、拖动与旋转、文本回跳、高 DPI 窗口缩放和原版游戏图标。基于 RFVP，由 AI 编写。
+
+支持《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星辰恋曲的白色永恒 HD》《星辰恋曲的白色永恒 Finale HD》。
 
 [完整更新日志](CHANGELOG.md) · [Ctrl 快进语音处理原理](docs/text-rewind.md)
+
+## 1.10 更新
+
+- 修复《星空的记忆 HD》从 CG 列表右键返回时背景短暂变黑、右键切换差分时画面突然放大的问题。
+- 修正《星空的记忆 Eternal Heart HD》全解锁包的窗口动画设置。已解锁的玩家若发现 Esc 菜单或退出确认框没有动画，在 **OPTION** 右上角将「ウィンドウの表示エフェクト」改为「通常」即可，无需重新解锁。
+
+## 文字、立绘与 CG 如何高清显示
+
+播放器以两倍精度绘制动态文字，按原始尺寸读取立绘和 CG，在 **3840×2160** 画布上合成画面，再按窗口或屏幕大小等比显示。这样可以保留高清素材中的发丝、眼睛和衣纹细节。补丁沿用游戏自带的图像，清晰度取决于素材本身及最终显示尺寸。
+
+以《五彩斑斓的世界 HD》为例，实测三张 4K CG 的合成帧与原图逐像素一致。在 2560×1600 屏幕上全屏运行时，实际游戏画面为 2560×1440。[查看立绘与 CG 的实测方法和结果](docs/hd-display.md)
 
 ## 1.09 更新
 
@@ -13,13 +26,13 @@
 
 - 在游戏内按 **Alt + ↑ / ↓** 调整字号，范围 60%～150%，每次 5%。按 **Alt + 主键盘 0** 恢复 100%。姓名、正文和 LOG 跟随设置，长姓名和长段落会按可用空间临时缩小。
 - 默认开启自适应阴影。每个普通字按文本框与背景合成后的亮度调整阴影，边缘采用平滑滤波。按 **Alt + S** 切换原始样式、固定增强和自适应阴影。
-- 各作独立保存阅读设置。升级保留 Favorite-HD-Data，已有 RFVP 存档和回跳记录可继续使用。七作全解锁包与 1.07 相同，已解锁无需重装。
+- 各作独立保存阅读设置。升级保留 Favorite-HD-Data，已有 RFVP 存档和回跳记录可继续使用。已解锁无需重装。
 
 [阅读设置与实现原理](docs/adaptive-text.md)
 
 ## 下载与使用
 
-从 [1.09 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.09) 下载主补丁 **Favorite-HD-RFVP-1.09-Windows-x64.zip**。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+从 [1.10 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.10) 下载主补丁 **Favorite-HD-RFVP-1.10-Windows-x64.zip**。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
 
 播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
 
@@ -71,6 +84,7 @@
 
 main 和 Release 提供三合一版本。[adaptive-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/adaptive-text) 记录自适应文字实现。其他源码分支为 [gallery-zoom](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/gallery-zoom)、[hd-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/hd-text)、[text-rewind](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/text-rewind)、[window-icons](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/window-icons)。
 
+- [高清显示、全屏分辨率与鉴赏过渡](docs/hd-display.md)
 - [立绘鉴赏缩放、拖动与旋转的实现原理](docs/gallery-zoom.md)
 - [高清文字与系统字体的实现原理](docs/hd-text.md)
 - [LOG、F7 与跨启动文本回跳的实现原理](docs/text-rewind.md)

@@ -528,7 +528,11 @@ impl VmRunner {
                         game.thread_wrapper.cancel_text_requests(target);
                         game.motion_manager.text_manager.cancel_sync_print_waits(target);
                         self.tm.thread_exit(id);
-                        must_yield = true;
+                        // Stopping a helper is synchronous. Yielding the caller here
+                        // presents the gallery between replacing a sprite and setting
+                        // its scale, and makes that incomplete frame the fade source.
+                        // Exiting thread zero stops all contexts.
+                        must_yield |= target == tid || target == 0;
                     }
                     ThreadRequest::ShouldBreak() => {
                         // Must break the CURRENT context, not a global flag.
