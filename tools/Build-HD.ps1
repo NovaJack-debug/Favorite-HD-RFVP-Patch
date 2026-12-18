@@ -47,13 +47,20 @@ try{
         $common=@('--locked','--release','-p','rfvp','--target',$target)
         if(!$env:RUSTFLAGS -and !$oldFlags){
             $cargoHome=if($env:CARGO_HOME){$env:CARGO_HOME}else{Join-Path $HOME '.cargo'}
-            $env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$tree=rfvp"+[char]31+"--remap-path-prefix=$cargoHome=cargo"
+            # GUIDs in RUSTFLAGS invalidate every Cargo fingerprint on the next runner.
+            $mapRoot=$tree
+            if($env:GITHUB_ACTIONS -eq 'true'){
+                $mapRoot=[IO.Path]::GetTempPath().TrimEnd('\')
+            }
+            $env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$mapRoot=rfvp"+[char]31+"--remap-path-prefix=$cargoHome=cargo"
         }
         if($Test){
             $env:RUST_MIN_STACK='33554432'
-            cargo test @common --lib 'vm_runner::tests' -- --test-threads=1
+            Write-Host "Testing VM with in-memory audio"
+            cargo test @common --lib 'vm_runner::tests' -- --test-threads=1 --nocapture
             if($LASTEXITCODE){throw 'VM 回归测试失败。'}
         }
+        Write-Host "Building Windows player with desktop audio"
         cargo build @common --bin rfvp
         if($LASTEXITCODE){throw '播放器构建失败。'}
         $targetDir=if($env:CARGO_TARGET_DIR){$env:CARGO_TARGET_DIR}else{'target'}
