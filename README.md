@@ -1,32 +1,31 @@
-# window-icons · RFVP 窗口与原版图标
+# Favorite HD · 窗口适配与原版图标（window-icons）
 
-该分支独立实现七部 FAVORITE HD 作品的窗口缩放与图标显示。[实现原理及测试步骤](docs/window-icons.md) · [完整补丁](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.06)
+支持调整窗口尺寸、等比显示、黑边输入过滤和读取原版游戏图标。
 
-- 拖动边框自由缩放，F6 恢复 1920×1080 客户区并居中。桌面空间不足时自动等比缩小，无需设置高 DPI 替代。F11 切换全屏并保留自定义窗口大小。
-- 缩放保持游戏内部渲染分辨率。非 16∶9 窗口的黑边不响应点击和滚轮。
-- 标题栏和任务栏使用对应游戏的图标，请保留原版 EXE 和文件名。
-## 构建当前分支
+[下载最新正式版 · Windows x64](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/latest) · [主线与实机截图](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch) · [全部分支](docs/branches.md)
 
-在 Windows x64 准备 Rust 和 RFVP 的原生构建依赖，取得 [RFVP 基线源码](https://github.com/xmoezzz/rfvp/tree/1f0c2795f26e3a7d705980f7de2a8891a513281c)，将本分支 engine 目录的内容覆盖到构建副本根目录。
+这是可独立构建的功能参考分支。玩家请下载主线整合包。专题构建仅供验证，测试前请使用独立游戏副本。
 
-在引擎构建副本根目录运行 `cargo build --release --locked -p rfvp --bin rfvp --target x86_64-pc-windows-gnu`。在游戏目录下新建 Favorite-HD 文件夹，将产出的 rfvp.exe 命名为 FVP-Player.exe 放入其中，并放入本分支根目录的所有 PS1 文件。把 Start.cmd 和编译生成的 Favorite-HD.exe 放到 HCB 旁。图形启动器可用 Windows 自带的 .NET Framework C# 编译器构建。
+支持《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星辰恋曲的白色永恒 HD》《星辰恋曲的白色永恒 Finale HD》。
 
-```bat
-"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /out:Favorite-HD.exe tools\Launcher.cs
-```
+## 实现与移植
 
-项目使用 [MPL-2.0](LICENSE)，第三方组件保留 [licenses](licenses) 中的原许可。
+主要入口为 window_fit.rs、game_icon.rs、app.rs、subsystem/event_handler.rs 和 subsystem/resources/input_manager.rs。
 
-## 致谢
+按物理像素计算内容区，并对输入应用逆变换。读取配置中的原版 EXE，在窗口创建阶段设置大小图标。
 
-- [RFVP](https://github.com/xmoezzz/rfvp) 提供 FVP 虚拟机和渲染引擎。
+找不到原版 EXE 时无法提取图标。显示尺寸与画布精度分别由窗口和渲染模块控制。
 
-- [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw) 提供 Windows x64 发行版使用的链接工具链。
-- [ShinkiEMU](https://github.com/Project-Shinkirou/ShinkiEMU) 提供引擎继承的兼容资料。
+## 验证方法
 
-## 友情链接
+F6 恢复窗口，F11 往返全屏。在 1024×768 下检查上下各 96 像素黑边，确认滚轮与点击无效。
 
-- [樱花萌放高清补丁](https://github.com/NovaJack-debug/Sakura-1440p-patch)
-- [FVP 文本回跳补丁](https://github.com/NovaJack-debug/fvp-text-jump)
+共用启动器支持汉化脚本单独启动。日文模式仍需原版 HCB。用 `Start.cmd --check` 检查安装，反馈前请遮盖日志中的个人路径。
 
-[返回 FVP 补丁项目导航](https://github.com/NovaJack-debug/FVP-Project-Hub)
+## 开发文档
+
+[窗口适配与原版图标](docs/technical/window-icons.md) · [启动检查与错误码](docs/troubleshooting/startup.md)
+
+[构建和测试](docs/build.md) · [分支维护](docs/branches.md) · [MPL-2.0](LICENSE) · [第三方许可](licenses)
+
+基于 [RFVP](https://github.com/xmoezzz/rfvp)，本项目由 AI 编写。

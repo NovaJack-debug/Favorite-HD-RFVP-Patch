@@ -1,0 +1,45 @@
+{
+  "Id": "AstralAirFinale",
+  "Title": "星辰恋曲的白色永恒 Finale HD",
+  "JP": "AstralAirFinale.hcb",
+  "CN": "AstralAir_FHD_Finale-CN.chb",
+  "Exe": "AstralAir_FHD_Finale.exe",
+  "First": 1935,
+  "Count": 2813,
+  "Packs": [
+    "graph",
+    "graph_bg",
+    "graph_bs",
+    "graph_vis",
+    "bgm",
+    "bgm2",
+    "se",
+    "se_env",
+    "se_sys",
+    "voice",
+    "graph_sd",
+    "graph_vis2",
+    "voice_sv"
+  ],
+  "Menu": {
+    "Exit": 370783,
+    "Current": 810055,
+    "List": 822766
+  },
+  "Gallery": {
+    "Kind": "Astral",
+    "Renderer": 531996,
+    "Sites": [
+      443669,
+      444288,
+      444393,
+      444542,
+      444686,
+      444945,
+      445103,
+      445291,
+      445476,
+      767712
+    ]
+  }
+}

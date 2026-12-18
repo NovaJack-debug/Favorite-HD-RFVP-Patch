@@ -1,0 +1,36 @@
+name: 故障反馈
+description: 启动、画面、声音、存档或回跳问题
+title: "[故障] "
+body:
+  - type: markdown
+    attributes:
+      value: 请勿上传游戏资源、脚本或存档。日志中请遮盖用户名和个人路径。
+  - type: input
+    id: version
+    attributes:
+      label: 补丁版本与来源
+      placeholder: 正式包版本或专题分支与提交号
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: 作品、原版或汉化版本、是否保留原版 HCB
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤、预期结果和实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: Windows 版本、显卡、分辨率、缩放和窗口模式
+  - type: textarea
+    id: log
+    attributes:
+      label: 错误码与脱敏诊断
+      description: 支持时请运行 Start.cmd --check，附本次 launch.log 的相关行和退出码。
+      render: text

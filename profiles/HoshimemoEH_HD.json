@@ -1,0 +1,33 @@
+{
+  "Id": "HoshimemoEH_HD",
+  "Title": "星空的记忆 Eternal Heart HD",
+  "JP": "HoshimemoEH_HD.hcb",
+  "CN": ".HoshimemoEH_HD.hcb",
+  "Exe": "HoshimemoEH_HD.exe",
+  "First": 1613,
+  "Count": 1837,
+  "Packs": [
+    "graph",
+    "graph_bg",
+    "graph_bs",
+    "graph_vis",
+    "bgm",
+    "bgm2",
+    "se",
+    "se_env",
+    "se_sys",
+    "voice",
+    "graph_vis1",
+    "graph_vis2"
+  ],
+  "Menu": {
+    "Exit": 272663,
+    "Current": 579859,
+    "List": 593034
+  },
+  "Gallery": {
+    "Kind": "EH",
+    "Entry": 539832,
+    "Signature": 539814
+  }
+}

@@ -1,0 +1,193 @@
+﻿param(
+    [Parameter(Mandatory=$true,Position=0)][string]$Game,
+    [ValidateSet('auto','sjis','gbk','utf8')][string]$Encoding='auto',
+    [switch]$OriginalProgress,
+    [switch]$PrepareOnly,
+    [switch]$CheckOnly,
+    [switch]$Gui
+)
+$ErrorActionPreference='Stop'
+$logFile=$null
+$selected=$null
+$adapter=$null
+$stage='E100'
+$hint='检查游戏主目录和读取权限。'
+$folder=$Game
+$nl=[Environment]::NewLine
+
+function Write-LaunchLog([string]$Message){
+    if(!$logFile){return}
+    try{[IO.File]::AppendAllText($logFile,("$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') [$PID] $Message"+$nl),[Text.Encoding]::UTF8)}
+    catch{ $script:logFile=$null }
+}
+
+function Open-LaunchLog([string]$Folder){
+    try{
+        [void][IO.Directory]::CreateDirectory($Folder)
+        $path=Join-Path $Folder 'launch.log'
+        [IO.File]::AppendAllText($path,'' ,[Text.Encoding]::UTF8)
+        return $path
+    }catch{return $null}
+}
+
+try {
+    $source=Get-Item -LiteralPath $Game -Force
+    if(!$source.PSIsContainer){throw '[E100] 请选择游戏所在的文件夹。'}
+    $folder=$source.FullName
+    $data=Join-Path $folder 'Favorite-HD-Data'
+    if(!$PrepareOnly){
+        $logFile=Open-LaunchLog $data
+        if(!$logFile){$logFile=Open-LaunchLog (Join-Path ([IO.Path]::GetTempPath()) 'Favorite-HD')}
+    }
+    $stage='E301';$hint='请完整解压主补丁，检查 Favorite-HD 中的启动脚本。'
+    foreach($name in 'Check-Startup.ps1','Game-Scripts.ps1'){
+        $helper=Join-Path $PSScriptRoot $name
+        if(![IO.File]::Exists($helper)){throw "[E301] 缺少 $name。$hint"}
+        . $helper
+    }
+    $files=@('VERSION','features.json','Start-FVP.ps1','Check-Startup.ps1','Game-Scripts.ps1','Adapt-HD.ps1')
+    $files+=@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'profiles') -File -Filter '*.json' | ForEach-Object {'profiles/'+$_.Name})
+    Test-FavoriteFiles $PSScriptRoot $files
+    $version=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VERSION')).Trim()
+    $features=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'features.json')) | ConvertFrom-Json
+    Write-LaunchLog "Favorite HD $version | $($features.branch) | $folder | $Encoding | PowerShell $($PSVersionTable.PSVersion)"
+    $stage='E100';$hint='无法检查游戏目录，请确认安装位置和读取权限。'
+    $selected=Get-FavoriteGame $folder $Encoding
+    $id=$selected.Id
+    $auto=$Encoding -eq 'auto'
+    if($auto){$Encoding=if($selected.HasCN){'gbk'}else{'sjis'}}
+    $scriptName=if($Encoding -eq 'gbk'){$selected.CN}else{$selected.JP}
+    $notice=$null
+    if(!$selected.HasJP){
+        $notice="未找到原版 $($selected.JP)，将直接使用汉化脚本 $scriptName。日文模式需要恢复原版脚本。"
+    }elseif($auto -and !$selected.HasCN){
+        $notice="未找到汉化脚本 $($selected.CN)，将启动日文版 $scriptName。如需中文，请安装本作对应的汉化补丁。"
+    }
+    Write-LaunchLog "$id | $scriptName | $Encoding | 原版=$($selected.HasJP) 汉化=$($selected.HasCN)"
+    if($notice){Write-LaunchLog $notice}
+    $files=@()
+    if($features.gallery -and $selected.Gallery.Kind -ne 'Native'){
+        $adapter="Adapt-$($selected.Gallery.Kind)Gallery.ps1"
+        $files+=$adapter
+        if($selected.Gallery.Kind -eq 'EH'){$files+='eh-gallery-marker.nvsg'}
+    }
+    if($features.rewind -and $Encoding -eq 'gbk'){$files+='Prepare-Rewind.ps1','Legacy-Rewind.json'}
+    if($OriginalProgress){$files+='Import-Progress.ps1'}
+    if(!$PrepareOnly){
+        $files+='FVP-Player.exe'
+        if($features.fonts){$files+='Sync-Fonts.ps1','SystemFonts.cs'}
+    }
+    $stage='E301';$hint='请检查补丁文件是否完整并可读取。'
+    Test-FavoriteFiles $PSScriptRoot $files
+    $stage='E206';$hint="无法读取 $scriptName，请检查读取权限及文件占用。"
+    $bytes=[IO.File]::ReadAllBytes((Join-Path $folder $scriptName))
+    $layout=Read-FavoriteLayout $bytes $selected $scriptName
+    Write-LaunchLog "脚本长度=$($bytes.Length) 调用表=$($layout.Table) 追加数据=$($bytes.Length-$layout.End)"
+    if($Encoding -eq 'gbk'){
+        if($features.rewind){
+            $stage='E207';$hint='旧版回跳兼容检查失败。请确认 Legacy-Rewind.json 完整，使用未被其他补丁改写的汉化脚本。'
+            $bytes=& (Join-Path $PSScriptRoot 'Prepare-Rewind.ps1') $bytes
+        }
+        if($selected.HasJP){
+            $stage='E206';$hint="无法读取原版 $($selected.JP)，请检查文件是否完整并可读取。"
+            $original=[IO.File]::ReadAllBytes((Join-Path $folder $selected.JP))
+            $native=Read-FavoriteLayout $original $selected $selected.JP
+            # Preserve the original 1.10 relocation rules when both files exist.
+            if($native.Table -eq $layout.Table -and $native.End -eq $original.Length -and $bytes.Length -gt $original.Length){
+                $bytes=Expand-FavoriteTranslation $bytes $native $selected
+            }elseif($layout.End -lt $bytes.Length -and $selected.CN.StartsWith('.')){
+                throw "[E208] $scriptName 与 $($selected.JP) 的调用表位置或长度不匹配。请恢复同一 HD 版本的原版与汉化脚本。"
+            }
+        }else{
+            $bytes=Expand-FavoriteTranslation $bytes $layout $selected
+        }
+    }
+    $stage='E210';$hint="脚本 $scriptName 与菜单、字体或退出流程不兼容。请使用对应的 HD 版本并检查其他脚本补丁。"
+    $bytes=& (Join-Path $PSScriptRoot 'Adapt-HD.ps1') $bytes $selected.Menu $features.fonts
+    if($adapter){
+        $stage='E211';$hint="脚本 $scriptName 的立绘鉴赏指令不兼容。请核对游戏与汉化版本。"
+        $bytes=& (Join-Path $PSScriptRoot $adapter) $bytes $selected.Gallery
+    }
+    if(!$PrepareOnly){
+        $stage='E302';$hint='请检查游戏资源目录是否完整且可读。'
+        Test-FavoriteAssets $folder $selected.Packs
+        foreach($dir in $data,"$data/save"){Test-FavoriteDirectory $dir}
+        if($features.rewind){Test-FavoriteDirectory "$data/rewind-history"}
+        if($features.fonts){Test-FavoriteDirectory "$PSScriptRoot/font-cache"}
+        if($notice){
+            Write-Warning $notice
+            $modePath=Join-Path $data 'startup-notice.txt'
+            if($Gui -and (![IO.File]::Exists($modePath) -or [IO.File]::ReadAllText($modePath) -ne $notice)){
+                Add-Type -AssemblyName System.Windows.Forms
+                [void][Windows.Forms.MessageBox]::Show($notice,'Favorite HD RFVP Patch','OK','Information')
+                [IO.File]::WriteAllText($modePath,$notice)
+            }
+        }
+        Write-LaunchLog "启动检查通过 | 适配后长度=$($bytes.Length)"
+        if($CheckOnly){Write-Output "检查通过：$($selected.Title) | $scriptName | $Encoding | 日志 $logFile";return}
+    }
+    if($OriginalProgress -and !(Test-Path -LiteralPath (Join-Path $data 'save/rfvp_global.bin'))){
+        $stage='E402';$hint='无法导入原版进度。请检查 save/save.bin 的版本、文件完整性和存档写入权限。'
+        & (Join-Path $PSScriptRoot 'Import-Progress.ps1') $folder $data $bytes
+    }
+    if($PrepareOnly){return ,$bytes}
+
+    $player=Join-Path $PSScriptRoot 'FVP-Player.exe'
+    $start=New-Object Diagnostics.ProcessStartInfo
+    $start.FileName=$player
+    $start.WorkingDirectory=$folder
+    $start.UseShellExecute=$false
+    $start.RedirectStandardInput=$true
+    $start.Arguments='--project-dir "'+$folder+'" --nls '+$Encoding+' --system-font --text-hidpi true'
+    $start.EnvironmentVariables['FAVORITE_HD_DIRECT']='1'
+    if($logFile){$start.EnvironmentVariables['FAVORITE_HD_LOG']=$logFile}
+    if($features.gallery -and $id -eq 'AstralAirFinale'){
+        $start.EnvironmentVariables['FAVORITE_HD_FINALE']='1'
+        $start.EnvironmentVariables.Remove('FAVORITE_HD_PORTRAITS')
+        $main=$env:FAVORITE_HD_MAIN_DIR
+        if(!$main -and $source.Parent){
+            $matchesMain=@(Get-ChildItem -LiteralPath $source.Parent.FullName -Directory -ErrorAction SilentlyContinue |
+                Where-Object { Test-FavoriteMain $_.FullName })
+            if($matchesMain.Count -eq 1){$main=$matchesMain[0].FullName}
+        }
+        if($main -and (Test-FavoriteMain $main)){
+            $start.EnvironmentVariables['FAVORITE_HD_PORTRAITS']=(Get-Item -LiteralPath $main).FullName
+            Write-LaunchLog 'Finale 已指定本篇立绘资源。'
+        }else{Write-LaunchLog 'Finale 未找到唯一本篇目录，将使用本地立绘。'}
+    }
+    $originalExe=Join-Path $folder $selected.Exe
+    if($features.icons -and [IO.File]::Exists($originalExe)){$start.EnvironmentVariables['FAVORITE_HD_ICON']=$originalExe}
+    if($features.gallery -and $selected.Gallery.Kind -eq 'EH'){
+        $start.EnvironmentVariables['FAVORITE_HD_EH_MARKER']=Join-Path $PSScriptRoot 'eh-gallery-marker.nvsg'
+    }
+    if($features.fonts){
+        $stage='E403';$hint='系统字体初始化失败。请检查 SystemFonts.cs 和 Favorite-HD/font-cache 写入权限。'
+        $start.EnvironmentVariables['FAVORITE_HD_FONTS']=& (Join-Path $PSScriptRoot 'Sync-Fonts.ps1')
+    }
+    $stage='E501';$hint='无法启动 FVP-Player.exe。请检查安全软件隔离区和系统版本，重新解压 Windows x64 主补丁。'
+    $process=[Diagnostics.Process]::Start($start)
+    try {
+        Write-LaunchLog "播放器 PID=$($process.Id)"
+        $stage='E502';$hint='向播放器传入脚本失败。请确认启动器与播放器为同一版本，并检查日志。'
+        $pipe=$process.StandardInput.BaseStream
+        try{$pipe.Write($bytes,0,$bytes.Length)}finally{$pipe.Close()}
+        $stage='E503';$hint='播放器异常退出。请检查资源包和显卡驱动，并在反馈时附上本次日志。'
+        $process.WaitForExit()
+        Write-LaunchLog "播放器退出码=$($process.ExitCode)"
+        if($process.ExitCode -ne 0){throw "[E503] 播放器异常退出（退出码 $($process.ExitCode)）。请检查资源包和显卡驱动，并在反馈时附上本次日志。"}
+    }finally{$process.Dispose()}
+}catch{
+    $detail=$_.Exception.Message
+    $reason=if($detail -match '^\[E\d{3}\]'){$detail}else{"[$stage] $hint"}
+    if(!$logFile -and !$PrepareOnly){$logFile=Open-LaunchLog (Join-Path ([IO.Path]::GetTempPath()) 'Favorite-HD')}
+    Write-LaunchLog "$reason | $detail | $($_.InvocationInfo.ScriptName):$($_.InvocationInfo.ScriptLineNumber)"
+    $message=$reason+$nl+"游戏目录：$folder"
+    if($selected){$message+=$nl+"作品：$($selected.Title)　脚本：$scriptName"}
+    if($logFile){$message+=$nl+"诊断日志：$logFile"}
+    if($Gui){
+        $output=[Text.Encoding]::UTF8.GetBytes($message)
+        [Console]::OpenStandardError().Write($output,0,$output.Length)
+        exit 1
+    }
+    throw $message
+}
