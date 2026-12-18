@@ -29,3 +29,13 @@ fs_reading 比较每个文本槽的主字色与局部背景亮度，计算 (较�
 ## 测试
 
 Windows 下运行 cargo test -p rfvp --bin rfvp adaptive_ -- --test-threads=1。adaptive_gpu 在离屏目标检查亮暗背景、阴影渐变和跨明暗分界的同字透光率。adaptive_layout 需设置环境变量 `FVP_TEST_HD_SAVE` 指向一份 RFVP 存档，未设置时会跳过排版检查。测试使用微软雅黑测试字号、长句、模拟 LOG 行与逐字显示进度。
+
+## 移植与验收
+
+核心文件位于 engine/crates/rfvp/src，主要入口为 app.rs、subsystem/resources/text_manager.rs、rfvp_render/pipelines/sprite.rs 和 sprite.wgsl。
+
+先移植 hd-text，再同时更新字形测量、换行、逐字裁剪和着色器参数。按作品保存阅读设置。
+
+**验收**　按 Alt + ↑ / ↓ 调到 60% 和 150%，检查长姓名、正文和 LOG。Alt + 0 复位，Alt + S 切换阴影，重启核对设置。
+
+**限制**　姓名栏和长句可临时缩小。背景取样依赖合成顺序，单独复制着色器会遗漏输入。
