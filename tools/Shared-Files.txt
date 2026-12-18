@@ -18,6 +18,7 @@ profiles/WhiteEternity.json
 profiles/AstralAirFinale.json
 engine/crates/rfvp/src/startup_diagnostics.rs
 engine/crates/rfvp/src/vm_runner/tests.rs
+engine/crates/rfvp/src/subsystem/world.rs
 docs/troubleshooting/startup.md
 docs/branches.md
 docs/build.md
@@ -31,5 +32,6 @@ tests/Test-Startup.ps1
 tests/Test-Repository.ps1
 tests/Test-Package.ps1
 .github/workflows/check.yml
-.github/ISSUE_TEMPLATE/bug.yml
-.github/ISSUE_TEMPLATE/feature.yml
+.github/ISSUE_TEMPLATE/bug.md
+.github/ISSUE_TEMPLATE/feature.md
+.github/actions/rust-cache/action.yml
