@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 using System.Windows.Forms;
 
 internal static class Launcher
@@ -10,24 +11,35 @@ internal static class Launcher
     {
         if (args.Length == 1 && args[0] == "--version")
         {
-            Console.WriteLine("1.10");
+            Console.WriteLine("1.11");
             return 0;
         }
         try
         {
             string root = AppDomain.CurrentDomain.BaseDirectory;
             string script = Path.Combine(root, "Favorite-HD", "Start-FVP.ps1");
-            if (!File.Exists(script)) throw new FileNotFoundException("请将完整补丁解压到游戏目录。", script);
+            if (!File.Exists(script)) throw new FileNotFoundException(
+                "[E301] 找不到启动脚本。请将完整主补丁解压到游戏目录。\n" + script);
             string directory = Path.Combine(root, ".");
             string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
             var start = new ProcessStartInfo(powershell,
-                "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" \"" + directory + "\"");
+                "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" \"" + directory + "\" -Gui");
             start.UseShellExecute = false;
+            start.CreateNoWindow = true;
+            start.RedirectStandardError = true;
+            start.StandardErrorEncoding = Encoding.UTF8;
             start.WorkingDirectory = root;
             using (var child = Process.Start(start))
             {
+                string detail = child.StandardError.ReadToEnd().Trim();
                 child.WaitForExit();
-                if (child.ExitCode != 0) throw new InvalidOperationException("启动失败。请用 Start.cmd 查看错误详情。");
+                if (child.ExitCode != 0)
+                {
+                    if (!detail.StartsWith("[E"))
+                        detail = "[E500] 启动脚本执行失败。请确认 PowerShell 可用，并检查补丁是否完整。\n"
+                            + script + "\n" + detail;
+                    throw new InvalidOperationException(detail);
+                }
             }
             return 0;
         }

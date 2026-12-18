@@ -115,6 +115,17 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 #[cfg(all(not(feature = "no_std"), feature = "gpu-render"))]
 fn main() -> Result<()> {
+    #[cfg(all(windows, not(feature = "old_school")))]
+    if std::env::var_os("FAVORITE_HD_LOG").is_some() {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            // Keep the location for diagnostics without copying script text or save data.
+            if let Some(loc) = info.location() {
+                sakura_patch::log_player_error(&format!("播放器异常 {}:{}", loc.file(), loc.line()));
+            }
+            previous(info);
+        }));
+    }
     let result = run_desktop();
     #[cfg(all(windows, not(feature = "old_school")))]
     if let Err(error) = &result {

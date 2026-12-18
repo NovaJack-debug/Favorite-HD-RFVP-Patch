@@ -6,6 +6,12 @@
 
 [完整更新日志](CHANGELOG.md) · [Ctrl 快进语音处理原理](docs/text-rewind.md)
 
+## 1.11 测试版
+
+- 缺少原版 HCB 时，七作可直接检查并使用对应的汉化脚本。保留原版文件的安装继续沿用原有流程。日文模式仍需原版 HCB。
+- 启动前检查版本、补丁、资源和写入权限。错误提示会标明问题文件、处理建议和日志位置。在游戏目录运行 `Start.cmd --check` 可单独检查。
+- [脚本文件名、兼容范围与错误码](docs/startup.md)
+
 ## 1.10 更新
 
 - 修复《星空的记忆 HD》从 CG 列表右键返回时背景短暂变黑、右键切换差分时画面突然放大的问题。
@@ -32,7 +38,7 @@
 
 ## 下载与使用
 
-从 [1.10 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.10) 下载主补丁 **Favorite-HD-RFVP-1.10-Windows-x64.zip**。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+公开版本见 [GitHub Releases](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/latest)。使用 1.11 测试包时，将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏主目录，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
 
 播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
 
@@ -101,10 +107,10 @@ main 和 Release 提供三合一版本。[adaptive-text](https://github.com/Nova
 python fix-fonts.py --source 原字体目录 构建副本/crates/rfvp/src/subsystem/resources/fonts
 ```
 
-在引擎构建副本根目录运行 `cargo build --release --locked -p rfvp --bin rfvp --target x86_64-pc-windows-gnu`。在游戏目录下新建 Favorite-HD 文件夹，将产出的 rfvp.exe 命名为 FVP-Player.exe 放入其中，并放入本分支根目录的所有 PS1、JSON、NVSG 和 CS 文件。把 Start.cmd 和编译生成的 Favorite-HD.exe 放到 HCB 旁。图形启动器可用 Windows 自带的 .NET Framework C# 编译器构建。
+在引擎构建副本根目录运行 `cargo build --release --locked -p rfvp --bin rfvp --target x86_64-pc-windows-gnu`。回到本仓库根目录运行打包脚本，传入生成的 rfvp.exe 路径与新的输出目录。脚本编译启动器，生成主包校验表，并为独立的解锁包复制共用脚本。
 
-```bat
-"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /out:Favorite-HD.exe tools\Launcher.cs
+```powershell
+.\tools\Package-HD.ps1 -Player $playerPath -Output $outputDir
 ```
 
 项目使用 [MPL-2.0](LICENSE)，第三方组件保留 [licenses](licenses) 中的原许可。
