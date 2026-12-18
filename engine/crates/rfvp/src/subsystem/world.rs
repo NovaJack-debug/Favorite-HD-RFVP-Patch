@@ -252,8 +252,12 @@ impl GameData {
 
 impl Default for GameData {
     fn default() -> Self {
-        let audio_manager = Arc::new(AudioManager::new());
+        Self::with_audio_manager(Arc::new(AudioManager::new()))
+    }
+}
 
+impl GameData {
+    pub(crate) fn with_audio_manager(audio_manager: Arc<AudioManager>) -> Self {
         Self {
             vfs: Vfs::default(),
             thread_wrapper: ThreadWrapper::default(),
