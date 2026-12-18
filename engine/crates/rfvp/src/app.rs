@@ -523,7 +523,7 @@ impl App {
                                     return;
                                 }
                                 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-                                PhysicalKey::Code(KeyCode::F7) if gd_write(&self.game_data).save_manager.sakura_text_jump => {
+                                PhysicalKey::Code(KeyCode::F7) if gd_write(&self.game_data).save_manager.hd_text_jump => {
                                     let (revision, entries) = {
                                         let game = gd_write(&self.game_data);
                                         (game.save_manager.rewind_revision, game.save_manager.rewind_menu.clone())
@@ -1343,10 +1343,10 @@ impl App {
             #[allow(unused_mut)]
             let mut state_snap = crate::subsystem::save_state::SaveStateSnapshotV1::capture(&mut gd);
             #[cfg(windows)]
-            if gd.save_manager.sakura_text_jump {
+            if gd.save_manager.hd_text_jump {
                 let gd = &mut **gd;
                 state_snap.remove_unused_stack_space();
-                gd.save_manager.prepare_sakura_state(crate::subsystem::save_state::SakuraStateRef {
+                gd.save_manager.prepare_hd_state(crate::subsystem::save_state::HdStateRef {
                     camera: gd.motion_manager.camera_snapshot(),
                     history: &gd.history_manager,
                     fades: gd.motion_manager.capture_active_fades(),
@@ -2339,7 +2339,7 @@ impl AppBuilder {
             // Movie sprites use script coordinates. Only the final viewport scales to the window.
             #[cfg(not(feature = "old_school"))]
             self.world.video_manager.set_scene_size(self.parser.get_screen_size());
-            self.world.save_manager.sakura_text_jump = true;
+            self.world.save_manager.hd_text_jump = true;
             self.world.save_manager.history_dir = Some(crate::utils::file::desktop_save_root().join("rewind-history"));
         }
         self.world
@@ -2361,7 +2361,7 @@ impl AppBuilder {
         self.world.save_manager.set_storage(Some(save_storage));
         #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
         { self.world.save_manager.history_dir = Some(history_dir); }
-        self.world.save_manager.sakura_text_jump = true;
+        self.world.save_manager.hd_text_jump = true;
         self.world.video_manager.set_scene_size(self.size);
         self.patch_font = font;
         self.patch_save_nls = Some(save_nls);
@@ -2369,8 +2369,8 @@ impl AppBuilder {
     }
 
     #[cfg(all(windows, not(feature = "no_std"), feature = "native-video", feature = "audio", not(feature = "old_school")))]
-    pub(crate) fn with_sakura_subtitles(mut self, root: std::path::PathBuf, version_020: bool) -> Self {
-        self.world.video_manager.set_sakura_subtitles(root, version_020);
+    pub(crate) fn with_movie_subtitles(mut self, root: std::path::PathBuf, version_020: bool) -> Self {
+        self.world.video_manager.set_movie_subtitles(root, version_020);
         self
     }
 

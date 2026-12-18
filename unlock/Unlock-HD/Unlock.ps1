@@ -2,7 +2,7 @@
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $helper=Join-Path $PSScriptRoot 'Game-Scripts.ps1'
-if(![IO.File]::Exists($helper)){throw '[E301] 缺少 Unlock-HD/Game-Scripts.ps1，请重新解压完整的 1.11 解锁包。'}
+if(![IO.File]::Exists($helper)){throw '[E301] 缺少 Unlock-HD/Game-Scripts.ps1，请重新解压完整的解锁包。'}
 . $helper
 $game=Get-FavoriteGame $root
 $template=Join-Path $PSScriptRoot ($game.Id+'.bin')

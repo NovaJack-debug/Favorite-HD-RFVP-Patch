@@ -22,8 +22,8 @@ macro_rules! uefi_vm_stage {
 }
 
 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-#[path = "sakura_rewind.rs"]
-pub(crate) mod sakura_rewind;
+#[path = "rewind.rs"]
+pub(crate) mod rewind;
 
 /// The bytes of a save slot's file.
 fn read_slot_for_load(game: &GameData, slot: u32) -> Result<Vec<u8>> {
@@ -40,7 +40,7 @@ pub struct VmRunner {
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
     waiting_for_jump_input: bool,
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    rewind: sakura_rewind::History,
+    rewind: rewind::History,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -136,7 +136,7 @@ impl VmRunner {
             let started = crate::perf::start();
             let snap = self.tm.capture_snapshot_v1();
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-            if game.save_manager.sakura_text_jump {
+            if game.save_manager.hd_text_jump {
                 game.save_manager.prepared_rewind = self.rewind.clone();
             }
             game.save_manager.set_pending_vm_snapshot(snap);
@@ -151,7 +151,7 @@ impl VmRunner {
                 Ok(bytes) => {
                     let snapshot = try_decode_state_chunk_v1(&bytes);
                     #[cfg(all(windows, feature = "gpu-render", not(feature = "old_school")))]
-                    if game.save_manager.sakura_text_jump {
+                    if game.save_manager.hd_text_jump {
                         if let Ok(Some(state)) = &snapshot {
                             let addresses = state.vm.contexts.iter()
                                 .flat_map(|context| context.instruction_addresses())
@@ -178,9 +178,9 @@ impl VmRunner {
                     match snapshot {
                         Ok(Some(mut s)) => {
                             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-                            if game.save_manager.is_sakura_checkpoint(slot) {
+                            if game.save_manager.is_hd_checkpoint(slot) {
                                 // The original FVP returns True from ThreadNext on restore.
-                                // Resume the Sakura checkpoint at that specific return site.
+                                // Resume the Favorite HD checkpoint at that specific return site.
                                 for context in &mut s.vm.contexts {
                                     if context.cursor == 0x37aaf {
                                         context.cursor = 0x37ab5;
@@ -192,21 +192,21 @@ impl VmRunner {
                                 log::error!("load: apply SaveStateSnapshotV1 failed: {:#}", e);
                             } else {
                                 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-                                if game.save_manager.sakura_text_jump {
-                                    if game.save_manager.is_sakura_checkpoint(slot) {
+                                if game.save_manager.hd_text_jump {
+                                    if game.save_manager.is_hd_checkpoint(slot) {
                                         // The click that activated a history row belongs to the
                                         // old state. It must not advance the restored dialogue.
                                         game.inputs_manager.set_flash();
                                         self.waiting_for_jump_input = true;
                                     }
                                     game.history_manager = Default::default();
-                                    self.rewind = sakura_rewind::History::for_slot(game.save_manager.history_dir.as_deref(), slot, &bytes).unwrap_or_else(|err| {
+                                    self.rewind = rewind::History::for_slot(game.save_manager.history_dir.as_deref(), slot, &bytes).unwrap_or_else(|err| {
                                         log::warn!("slot {slot}: invalid rewind history: {err}");
                                         Default::default()
                                     });
                                     game.save_manager.prepared_rewind = self.rewind.clone();
                                     self.rewind.refresh_menu(game);
-                                    match crate::subsystem::save_state::read_sakura_state(&bytes) {
+                                    match crate::subsystem::save_state::read_hd_state(&bytes) {
                                         Ok(Some((camera, state))) => {
                                             if let Some(camera) = camera {
                                                 game.motion_manager.restore_camera(camera);
@@ -215,9 +215,9 @@ impl VmRunner {
                                             game.motion_manager.restore_active_fades(state.fades);
                                         }
                                         Ok(None) => {}
-                                        Err(err) => log::warn!("load: invalid Sakura state for slot {slot}: {err:#}"),
+                                        Err(err) => log::warn!("load: invalid Favorite HD state for slot {slot}: {err:#}"),
                                     }
-                                    log::debug!("Sakura restored RFVP slot {slot}");
+                                    log::debug!("Favorite HD restored RFVP slot {slot}");
                                 }
                             }
                         }
@@ -312,7 +312,7 @@ impl VmRunner {
             let started = crate::perf::start();
             let snap = self.tm.capture_snapshot_v1();
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-            if game.save_manager.sakura_text_jump {
+            if game.save_manager.hd_text_jump {
                 game.save_manager.prepared_rewind = self.rewind.clone();
             }
             game.save_manager.set_pending_vm_snapshot(snap);
@@ -458,7 +458,7 @@ impl VmRunner {
         while !self.tm.get_context_should_break(tid) {
             uefi_vm_stage!("[UEFI] run_one_context before dispatch tid={}", tid);
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-            if game.save_manager.sakura_text_jump && self.rewind.before_opcode(tid, game, &mut self.tm)? {
+            if game.save_manager.hd_text_jump && self.rewind.before_opcode(tid, game, &mut self.tm)? {
                 self.waiting_for_jump_input = true;
                 break;
             }

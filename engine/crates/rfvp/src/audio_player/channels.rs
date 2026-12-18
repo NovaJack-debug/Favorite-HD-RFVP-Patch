@@ -228,7 +228,7 @@ impl<const N: usize> Channels<N> {
     }
 
     /// `AudioSilentOn` / `SoundSilentOn`. It does not mute the slot: scripts call it on a slot
-    /// while its sound plays (Sakura, on the voice slot at every line), and that sound is heard
+    /// while its sound plays (Favorite HD, on the voice slot at every line), and that sound is heard
     /// in the original engine.
     pub fn silent_on(&mut self, _slot: i32, _tween: Tween) {}
 

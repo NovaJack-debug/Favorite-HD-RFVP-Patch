@@ -36,7 +36,7 @@ use symphonia::default::{get_codecs, get_probe};
 
 use super::{MovieFrame, MovieMode, MovieRequest, MovieSource};
 #[cfg(windows)]
-use super::sakura_subtitles::{SakuraOpSubtitles, SubtitleRenderer, SubtitleTrack};
+use super::movie_subtitles::{MovieOpSubtitles, SubtitleRenderer, SubtitleTrack};
 use crate::utils::file::app_base_path;
 
 /// Cap buffered decoded frames on the main thread.
@@ -263,7 +263,7 @@ impl WmvPlayback {
         };
 
         // Keep decoding ahead even when the game renders fewer frames than the
-        // movie. At Sakura's 720p movie resolution this buffers at most 29 MiB.
+        // movie. At 720p this buffers at most 29 MiB.
         let (tx, rx) = crossbeam_channel::bounded::<WmvRgbaFrame>(8);
 
         // Video decode thread.
@@ -1260,7 +1260,7 @@ impl MovieSource for MpegPlayback {
 /// loose file of the game, otherwise a copy extracted from its pack into a cache directory.
 pub(super) fn open(
     request: &MovieRequest<'_>,
-    #[cfg(windows)] subtitles: Option<&SakuraOpSubtitles>,
+    #[cfg(windows)] subtitles: Option<&MovieOpSubtitles>,
 ) -> Result<Box<dyn MovieSource>> {
     let path = resolve_movie_real_path(request.vfs, request.name)?;
     let audio = request.audio.clone();

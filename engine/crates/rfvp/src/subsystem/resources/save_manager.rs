@@ -212,7 +212,7 @@ pub struct SaveManager {
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
     pub(crate) history_dir: Option<std::path::PathBuf>,
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    pub(crate) prepared_rewind: crate::vm_runner::sakura_rewind::History,
+    pub(crate) prepared_rewind: crate::vm_runner::rewind::History,
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
     pub(crate) rewind_menu: Vec<(usize, String)>,
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
@@ -220,9 +220,9 @@ pub struct SaveManager {
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
     pub(crate) rewind_choice: Option<(u64, usize)>,
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    pub(crate) sakura_text_jump: bool,
+    pub(crate) hd_text_jump: bool,
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    sakura_state_for_save: Option<Vec<u8>>,
+    hd_state_for_save: Option<Vec<u8>>,
 }
 
 impl Default for SaveManager {
@@ -264,9 +264,9 @@ impl SaveManager {
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
             rewind_choice: None,
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-            sakura_text_jump: false,
+            hd_text_jump: false,
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-            sakura_state_for_save: None,
+            hd_state_for_save: None,
         }
     }
 
@@ -362,16 +362,16 @@ impl SaveManager {
         self.save_requested = true;
     }
 
-    pub(crate) fn is_sakura_checkpoint(&self, _slot: u32) -> bool {
+    pub(crate) fn is_hd_checkpoint(&self, _slot: u32) -> bool {
         #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-        if self.sakura_text_jump {
+        if self.hd_text_jump {
             return crate::hd_rewind::game().is_none() && (600..664).contains(&_slot);
         }
         false
     }
 
     fn save_path(&self, slot: u32) -> String {
-        if self.is_sakura_checkpoint(slot) {
+        if self.is_hd_checkpoint(slot) {
             format!("rewind/rfvp_s{slot:03}.bin")
         } else {
             SaveItem::get_save_path(slot)
@@ -388,7 +388,7 @@ impl SaveManager {
         if storage.exists(&primary) {
             return Some(primary);
         }
-        if self.is_sakura_checkpoint(slot) {
+        if self.is_hd_checkpoint(slot) {
             return None;
         }
         SaveItem::legacy_paths(slot)
@@ -494,7 +494,7 @@ impl SaveManager {
             if storage.remove(&path).is_ok() {
                 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
                 if let Some(dir) = &self.history_dir {
-                    if let Err(e) = crate::vm_runner::sakura_rewind::History::forget(dir, slot) { log::warn!("remove rewind history: {e}"); }
+                    if let Err(e) = crate::vm_runner::rewind::History::forget(dir, slot) { log::warn!("remove rewind history: {e}"); }
                 }
             }
         }
@@ -503,7 +503,7 @@ impl SaveManager {
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
     fn keeps_rewind(&self, slot: u32) -> bool {
         // HD CONTINUE shows QUICK SAVE (902) and exit AUTO SAVE (905).
-        self.sakura_text_jump && if crate::hd_rewind::game().is_some() {
+        self.hd_text_jump && if crate::hd_rewind::game().is_some() {
             slot <= 799 || matches!(slot, 902 | 905)
         } else {
             slot <= 360
@@ -527,7 +527,7 @@ impl SaveManager {
                 .map_err(|err| anyhow!("write {to}: {err:?}"))?;
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
             if let Some(dir) = self.history_dir.as_deref().filter(|_| self.keeps_rewind(dst) && src != dst) {
-                if let Err(e) = crate::vm_runner::sakura_rewind::History::for_slot(Some(dir), src, &bytes)
+                if let Err(e) = crate::vm_runner::rewind::History::for_slot(Some(dir), src, &bytes)
                     .and_then(|history| history.persist(dir, dst, &bytes)) { log::warn!("copy rewind history: {e}"); }
             }
         }
@@ -561,7 +561,7 @@ impl SaveManager {
                 .strip_prefix("rfvp_s")
                 .or_else(|| stem.strip_prefix('s'));
             if let Some(slot) = digits.and_then(|d| d.parse::<usize>().ok()) {
-                if slot < SLOT_COUNT && !self.is_sakura_checkpoint(slot as u32) {
+                if slot < SLOT_COUNT && !self.is_hd_checkpoint(slot as u32) {
                     found.push(slot);
                 }
             }
@@ -673,11 +673,11 @@ impl SaveManager {
     }
 
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    pub(crate) fn prepare_sakura_state(
+    pub(crate) fn prepare_hd_state(
         &mut self,
-        state: crate::subsystem::save_state::SakuraStateRef<'_>,
+        state: crate::subsystem::save_state::HdStateRef<'_>,
     ) -> Result<()> {
-        self.sakura_state_for_save = Some(crate::subsystem::snapshot_codec::encode(&state)?);
+        self.hd_state_for_save = Some(crate::subsystem::snapshot_codec::encode(&state)?);
         Ok(())
     }
 
@@ -688,8 +688,8 @@ impl SaveManager {
     ) -> Result<()> {
         if let Some(snap) = state {
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-            if let Some(state) = self.sakura_state_for_save.take() {
-                crate::subsystem::save_state::append_sakura_state(bytes, &state)?;
+            if let Some(state) = self.hd_state_for_save.take() {
+                crate::subsystem::save_state::append_hd_state(bytes, &state)?;
             }
             crate::subsystem::save_state::append_state_chunk_v1(bytes, snap)?;
         }
@@ -756,7 +756,7 @@ impl SaveManager {
         if let Some(storage) = self.storage() {
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
             let archived = if self.keeps_rewind(slot) {
-                if self.history_dir.is_some() { crate::vm_runner::sakura_rewind::History::strip_archive(bytes)? } else { self.prepared_rewind.attach_to(bytes)? }
+                if self.history_dir.is_some() { crate::vm_runner::rewind::History::strip_archive(bytes)? } else { self.prepared_rewind.attach_to(bytes)? }
             } else { None };
             #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
             let bytes = archived.as_deref().unwrap_or(bytes);

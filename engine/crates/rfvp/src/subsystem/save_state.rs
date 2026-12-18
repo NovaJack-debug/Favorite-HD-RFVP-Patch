@@ -20,13 +20,13 @@ use crate::subsystem::world::GameData;
 const MAX_STATE_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 
 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-const SAKURA_MAGIC: [u8; 4] = *b"RFVJ";
+const FAVORITE_HD_MAGIC: [u8; 4] = *b"RFVJ";
 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-const MAX_SAKURA_STATE_BYTES: usize = 1024 * 1024;
+const MAX_FAVORITE_HD_STATE_BYTES: usize = 1024 * 1024;
 
 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
 #[derive(Serialize)]
-pub(crate) struct SakuraStateRef<'a> {
+pub(crate) struct HdStateRef<'a> {
     pub camera: super::resources::motion_manager::V3dMotionContainer,
     pub history: &'a super::resources::history_manager::HistoryManager,
     pub fades: Vec<super::resources::motion_manager::SavedAlphaMotion>,
@@ -34,18 +34,18 @@ pub(crate) struct SakuraStateRef<'a> {
 
 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
 #[derive(Deserialize)]
-pub(crate) struct SakuraState {
+pub(crate) struct HdState {
     pub history: super::resources::history_manager::HistoryManager,
     pub fades: Vec<super::resources::motion_manager::SavedAlphaMotion>,
 }
 
 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-pub(crate) fn append_sakura_state(out: &mut Vec<u8>, state: &[u8]) -> Result<()> {
-    snapshot_codec::append_chunk(out, state, *b"RFJ2", MAX_SAKURA_STATE_BYTES)
+pub(crate) fn append_hd_state(out: &mut Vec<u8>, state: &[u8]) -> Result<()> {
+    snapshot_codec::append_chunk(out, state, *b"RFJ2", MAX_FAVORITE_HD_STATE_BYTES)
 }
 
 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-pub(crate) fn read_sakura_state(bytes: &[u8]) -> Result<Option<(Option<super::resources::motion_manager::V3dMotionContainer>, SakuraState)>> {
+pub(crate) fn read_hd_state(bytes: &[u8]) -> Result<Option<(Option<super::resources::motion_manager::V3dMotionContainer>, HdState)>> {
     let Some(state) =
         snapshot_codec::find_chunk(bytes, snapshot_codec::STATE_MAGIC, MAX_STATE_PAYLOAD_BYTES)?
     else {
@@ -53,11 +53,11 @@ pub(crate) fn read_sakura_state(bytes: &[u8]) -> Result<Option<(Option<super::re
     };
     let history_end = bytes.len() - snapshot_codec::FOOTER_LEN - state.len();
     let prefix = &bytes[..history_end];
-    if let Some(payload) = snapshot_codec::find_chunk(prefix, *b"RFJ2", MAX_SAKURA_STATE_BYTES)? {
+    if let Some(payload) = snapshot_codec::find_chunk(prefix, *b"RFJ2", MAX_FAVORITE_HD_STATE_BYTES)? {
         let (camera, state) = snapshot_codec::decode(payload)?;
         return Ok(Some((Some(camera), state)));
     }
-    snapshot_codec::find_chunk(&bytes[..history_end], SAKURA_MAGIC, MAX_SAKURA_STATE_BYTES)?
+    snapshot_codec::find_chunk(&bytes[..history_end], FAVORITE_HD_MAGIC, MAX_FAVORITE_HD_STATE_BYTES)?
         .map(|payload| snapshot_codec::decode(payload).map(|state| (None, state)))
         .transpose()
 }
@@ -227,15 +227,15 @@ mod tests {
         camera.set_paused(true);
         let expected = snapshot_codec::encode(&camera).unwrap();
         let history = Default::default();
-        let payload = snapshot_codec::encode(&SakuraStateRef { camera, history: &history, fades: vec![] }).unwrap();
+        let payload = snapshot_codec::encode(&HdStateRef { camera, history: &history, fades: vec![] }).unwrap();
         let mut slot = vec![];
-        append_sakura_state(&mut slot, &payload).unwrap();
+        append_hd_state(&mut slot, &payload).unwrap();
         snapshot_codec::append_chunk(&mut slot, &[], snapshot_codec::STATE_MAGIC, MAX_STATE_PAYLOAD_BYTES).unwrap();
-        let (restored, _) = read_sakura_state(&slot).unwrap().unwrap();
+        let (restored, _) = read_hd_state(&slot).unwrap().unwrap();
         assert_eq!(snapshot_codec::encode(&restored.unwrap()).unwrap(), expected);
         if let Ok(path) = std::env::var("RFVP_TEST_SAVE") {
             let old = std::fs::read(path).unwrap();
-            assert!(read_sakura_state(&old).unwrap().unwrap().0.is_none());
+            assert!(read_hd_state(&old).unwrap().unwrap().0.is_none());
         }
     }
 

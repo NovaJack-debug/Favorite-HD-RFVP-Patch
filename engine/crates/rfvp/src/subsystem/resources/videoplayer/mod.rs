@@ -38,7 +38,7 @@ mod inline;
 ))]
 mod threaded;
 #[cfg(all(windows, not(feature = "no_std"), feature = "native-video", feature = "audio"))]
-mod sakura_subtitles;
+mod movie_subtitles;
 
 /// GraphBuff slot reserved for Movie textures.
 ///
@@ -56,7 +56,7 @@ pub enum MovieMode {
     ModalWithAudio,
     /// Render as a layer: video only, engine continues.
     LayerNoAudio,
-    /// Script-controlled layer with its own soundtrack (Sakura openings).
+    /// Script-controlled layer with its own soundtrack (Favorite HD openings).
     LayerWithAudio,
 }
 
@@ -126,7 +126,7 @@ pub struct VideoPlayerManager {
     source: Option<Box<dyn MovieSource>>,
     scene_size: Option<(u32, u32)>,
     #[cfg(all(windows, not(feature = "no_std"), feature = "native-video", feature = "audio"))]
-    sakura_subtitles: Option<sakura_subtitles::SakuraOpSubtitles>,
+    movie_subtitles: Option<movie_subtitles::MovieOpSubtitles>,
 }
 
 impl core::fmt::Debug for VideoPlayerManager {
@@ -154,8 +154,8 @@ impl VideoPlayerManager {
     }
 
     #[cfg(all(windows, not(feature = "no_std"), feature = "native-video", feature = "audio"))]
-    pub(crate) fn set_sakura_subtitles(&mut self, root: std::path::PathBuf, version_020: bool) {
-        self.sakura_subtitles = Some(sakura_subtitles::SakuraOpSubtitles { root, version_020 });
+    pub(crate) fn set_movie_subtitles(&mut self, root: std::path::PathBuf, version_020: bool) {
+        self.movie_subtitles = Some(movie_subtitles::MovieOpSubtitles { root, version_020 });
     }
 
     pub fn is_playing(&self) -> bool {
@@ -182,7 +182,7 @@ impl VideoPlayerManager {
         let source = open(
             &request,
             #[cfg(all(windows, not(feature = "no_std"), feature = "native-video", feature = "audio"))]
-            self.sakura_subtitles.as_ref(),
+            self.movie_subtitles.as_ref(),
         )?;
         self.playing = true;
         self.modal = matches!(request.mode, MovieMode::ModalWithAudio);

@@ -1,0 +1,66 @@
+name: Draft main release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.guard.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: guard
+        name: Require matching version tag and synchronized branches
+        run: |
+          ./tests/Test-Repository.ps1
+          ./tools/Check-Branches.ps1 -Prefix origin/
+          $v=(Get-Content ./VERSION -Raw).Trim()
+          if ((git rev-parse "refs/tags/$v^{commit}") -ne $env:GITHUB_SHA) { throw 'Missing or mismatched tag' }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "RFVP_REV=$((Get-Content ./UPSTREAM -Raw).Trim())" >> $env:GITHUB_ENV
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/checkout@v4
+        with:
+          repository: xmoezzz/rfvp
+          ref: ${{ env.RFVP_REV }}
+          path: build/upstream
+          persist-credentials: false
+      - name: Build verified assets
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          python -m pip install fonttools==4.69.1
+          ./tools/Build-HD.ps1 -Upstream ./build/upstream -Output ./dist -Test
+          $notes = (Get-Content ./CHANGELOG.md -Raw -Encoding utf8) -split '(?m)^## '
+          if (!$notes[1].StartsWith("${{ steps.guard.outputs.version }} ")) { throw 'Check release notes' }
+          ($notes[1] -replace '^[^\n]*\n','').Trim() | Set-Content ./dist/notes.md -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified
+          path: dist/
+          if-no-files-found: error
+  draft:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified
+          path: dist
+      - name: Prepare draft for manual review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          cd dist
+          sha256sum -c "SHA256-$VERSION.txt"
+          gh release create "$VERSION" --repo "$REPO" --verify-tag --draft --title "Favorite HD $VERSION" --notes-file notes.md *.zip "SHA256-$VERSION.txt"

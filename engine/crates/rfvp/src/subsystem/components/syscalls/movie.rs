@@ -72,7 +72,7 @@ pub fn movie_play(game_data: &mut GameData, path: &Variant, flag: &Variant) -> R
     };
 
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    let mode = if mode == MovieMode::LayerNoAudio && game_data.save_manager.sakura_text_jump
+    let mode = if mode == MovieMode::LayerNoAudio && game_data.save_manager.hd_text_jump
         && opening_track(path, crate::hd_rewind::game().is_some())
     {
         MovieMode::LayerWithAudio

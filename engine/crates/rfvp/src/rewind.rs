@@ -1,0 +1,709 @@
+//! Favorite HD LOG row bindings. RFVP history index zero is the newest completed row.
+use std::collections::{HashSet, VecDeque};
+use std::io::{Read, Write};
+use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
+use anyhow::Result;
+use crate::script::{global::GLOBAL, Variant};
+use crate::subsystem::{resources::thread_manager::ThreadManager, save_state::*, snapshot_codec, world::GameData};
+
+const BUDGET: usize = 32 * 1024 * 1024;
+
+use std::sync::{Arc, Mutex, OnceLock, Weak, mpsc, atomic::{AtomicBool, AtomicUsize, Ordering}};
+
+type Blocks = Vec<Arc<Vec<u8>>>;
+const QUEUE_LIMIT: usize = 40 * 1024 * 1024;
+static QUEUED: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Debug)]
+struct Raw { bytes: Vec<u8>, reserved: usize }
+
+impl Drop for Raw {
+    fn drop(&mut self) {
+        QUEUED.fetch_sub(self.reserved, Ordering::Relaxed);
+    }
+}
+
+#[derive(Debug)]
+struct Point {
+    label: String,
+    blocks: OnceLock<Result<Blocks, String>>,
+    raw: Mutex<Option<Arc<Raw>>>,
+}
+
+impl Point {
+    fn loaded(blocks: Blocks, label: String) -> Self {
+        Self { label, blocks: OnceLock::from(Ok(blocks)), raw: Mutex::new(None) }
+    }
+
+    fn raw(&self) -> Option<Arc<Raw>> {
+        self.raw.lock().unwrap().clone()
+    }
+
+    fn compress(&self, previous: Option<&Point>) -> Result<&Blocks> {
+        let result = self.blocks.get_or_init(|| {
+            let raw = self.raw().expect("unpacked rewind point");
+            let prev = previous.and_then(|p| p.blocks.get()).and_then(|b| b.as_ref().ok());
+            Self::encode(&raw.bytes, prev).map_err(|e| e.to_string())
+        });
+        // Publish the blocks before releasing the raw buffer. A concurrent
+        // restore can always read one of the two without waiting for zlib.
+        if result.is_ok() { self.raw.lock().unwrap().take(); }
+        result.as_ref().map_err(|e| anyhow::anyhow!("{e}"))
+    }
+
+    fn encode(bytes: &[u8], previous: Option<&Blocks>) -> Result<Blocks> {
+        let mut pool: HashSet<Arc<Vec<u8>>> = previous.into_iter().flatten().cloned().collect();
+        let mut blocks = Vec::new();
+        let mut start = 0;
+        let mut hash = 0u32;
+        for (i, &byte) in bytes.iter().enumerate() {
+            // Content-defined boundaries resynchronize after variable-length text or VM stacks.
+            hash = hash.wrapping_shl(1).wrapping_add((byte as u32 + 1).wrapping_mul(0x9e3779b1));
+            let len = i + 1 - start;
+            if i + 1 < bytes.len() && len < 32768 && (len < 4096 || hash & 8191 != 0) { continue; }
+            let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+            encoder.write_all(&bytes[start..=i])?;
+            let compressed = encoder.finish()?;
+            let block = pool.get(&compressed).cloned().unwrap_or_else(|| {
+                let block = Arc::new(compressed);
+                pool.insert(block.clone());
+                block
+            });
+            blocks.push(block);
+            start = i + 1;
+            hash = 0;
+        }
+        Ok(blocks)
+    }
+}
+
+struct Job {
+    point: Weak<Point>,
+    previous: Weak<Point>,
+    changed: Arc<AtomicBool>,
+}
+
+fn worker() -> Option<&'static mpsc::SyncSender<Job>> {
+    static WORKER: OnceLock<Option<mpsc::SyncSender<Job>>> = OnceLock::new();
+    WORKER.get_or_init(|| {
+        let (tx, rx) = mpsc::sync_channel::<Job>(128);
+        std::thread::Builder::new().name("rewind-zlib".into()).spawn(move || {
+            for job in rx {
+                if let Some(point) = job.point.upgrade() {
+                    if let Err(e) = point.compress(job.previous.upgrade().as_deref()) {
+                        log::warn!("compress rewind: {e}");
+                    }
+                    job.changed.store(true, Ordering::Release);
+                }
+            }
+        }).ok().map(|_| tx)
+    }).as_ref()
+}
+
+#[derive(Debug, Default, Clone)]
+pub(crate) struct History {
+    // The most recently completed row can seed compression of the next point.
+    rows: VecDeque<Option<std::sync::Arc<Point>>>,
+    current: Option<std::sync::Arc<Point>>,
+    pending: bool,
+    changed: Arc<AtomicBool>,
+}
+
+#[path = "rewind_archive.rs"]
+mod archive;
+#[path = "rewind_store.rs"]
+mod store;
+
+// A voice may outlive its line. Only replay it when it belongs to the
+// target row. HD scripts pad numeric voice filenames to different widths.
+fn stale_voice(path: &str, target: Option<i32>) -> bool {
+    let Some((dir, file)) = path.split_once(['/', '\\']) else { return false };
+    if !["voice", "voice2", "voice_sv"].iter().any(|d| dir.eq_ignore_ascii_case(d)) {
+        return false;
+    }
+    let stem = file.split('.').next().unwrap_or_default();
+    target.is_none() || stem.parse::<i32>().ok() != target
+}
+
+fn table_value(globals: &crate::script::global::Global, table: u16, key: u32) -> Option<i32> {
+    match globals.get(table)? {
+        Variant::Table(t) => t.get(key)?.as_int(),
+        _ => None,
+    }
+}
+
+fn hit(game: &GameData, prim: i32) -> bool {
+    let input = &game.inputs_manager;
+    game.motion_manager.prim_hit(prim, true, input.get_cursor_in(), input.get_cursor_x(), input.get_cursor_y())
+}
+
+// 1327 maps the five visible rows to scrolling display slots. The megaphone
+// and character sprites follow the slot, while the sheet follows the row.
+fn voice_row(game: &GameData) -> Option<u32> {
+    let globals = GLOBAL.lock().unwrap();
+    (0..5).find(|&row| table_value(&globals, crate::hd_rewind::game().map_or(1327, |g| g.selected+11), row)
+        .filter(|slot| (0..=5).contains(slot))
+        .is_some_and(|slot| [2510 + slot, 2551 + slot].into_iter().any(|id| { let visible = game.motion_manager.prim_manager.get_prim(id as i16).get_draw_flag(); visible && hit(game, id) })))
+}
+
+fn dialogue_age(row: u32) -> Option<usize> {
+    let globals = GLOBAL.lock().unwrap();
+    let slot = u32::try_from(table_value(&globals, crate::hd_rewind::game().map_or(1327, |g| g.selected+11), row)?).ok()?;
+    usize::try_from(table_value(&globals, crate::hd_rewind::game().map_or(1324, |g| g.selected+8), slot)?).ok()
+}
+impl History {
+    fn record(&mut self, bytes: Vec<u8>, label: String) -> Result<()> {
+        let previous = self.rows.iter().flatten().next();
+        let len = bytes.capacity();
+        let reserved = QUEUED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+            v.checked_add(len).filter(|&sum| sum <= QUEUE_LIMIT)
+        }).is_ok();
+        let raw = Raw { bytes, reserved: if reserved { len } else { 0 } };
+        let point = Arc::new(Point {
+            label, blocks: OnceLock::new(), raw: Mutex::new(Some(Arc::new(raw))),
+        });
+        let job = Job {
+            point: Arc::downgrade(&point),
+            previous: previous.map(Arc::downgrade).unwrap_or_default(),
+            changed: self.changed.clone(),
+        };
+        // Overload or thread creation failure: keep the line, apply backpressure.
+        if !reserved || !worker().is_some_and(|tx| tx.try_send(job).is_ok()) {
+            point.compress(previous.map(Arc::as_ref))?;
+            self.changed.store(true, Ordering::Release);
+        }
+        self.current = Some(point);
+        Ok(())
+    }
+
+    // Freeze the exact save generation. Finish pending work oldest first so
+    // adjacent points can reuse blocks even when saving immediately after skip.
+    fn settled(&self) -> Result<Self> {
+        let mut copy = self.clone();
+        let mut previous = None;
+        for point in copy.rows.iter().rev().chain(std::iter::once(&copy.current)).flatten() {
+            point.compress(previous)?;
+            previous = Some(point.as_ref());
+        }
+        copy.trim();
+        Ok(copy)
+    }
+
+    pub(super) fn poll_compression(&mut self, game: &mut GameData) {
+        if self.changed.swap(false, Ordering::AcqRel) && self.trim() {
+            self.refresh_menu(game);
+        }
+    }
+
+    fn trim(&mut self) -> bool {
+        let mut removed = false;
+        let mut retained = 0;
+        let mut seen = HashSet::new();
+        for entry in std::iter::once(&mut self.current).chain(&mut self.rows) {
+            let Some(point) = entry else { continue };
+            let Some(Ok(blocks)) = point.blocks.get() else { continue };
+            retained += point.label.len() + blocks.len() * std::mem::size_of::<Arc<Vec<u8>>>();
+            for block in blocks {
+                if seen.insert(Arc::as_ptr(block)) { retained += block.len(); }
+            }
+            if retained > BUDGET { *entry = None; removed = true; }
+        }
+        while matches!(self.rows.back(), Some(None)) { self.rows.pop_back(); }
+        removed
+    }
+    pub(super) fn refresh_menu(&self, game: &mut GameData) {
+        let save = &mut game.save_manager;
+        save.rewind_revision = save.rewind_revision.wrapping_add(1);
+        save.rewind_menu.clear();
+        if let Some(point) = &self.current {
+            let label = point.label.clone();
+            save.rewind_menu.push((0, label));
+        }
+        for (index, point) in self.rows.iter().enumerate() {
+            if let Some(point) = point {
+                let text = point.label.clone();
+                save.rewind_menu.push((index + 1, text));
+            }
+        }
+    }
+
+    pub(super) fn before_opcode(&mut self, tid: u32, game: &mut GameData, tm: &mut ThreadManager) -> Result<bool> {
+        let pc = tm.contexts[tid as usize].get_pc();
+        // Map equivalent HD events onto the original shared capture/restore logic.
+        let event = if let Some(g) = crate::hd_rewind::game() {
+            if pc == g.commit && self.pending {
+                self.capture_hd(game, tm)?;
+            }
+            if pc == g.commit { 0x4d5a4 }
+            else if g.rows.contains(&pc) { 0x4d06d }
+            else if g.capture.contains(&pc) && self.pending {
+                self.capture_hd(game, tm)?;
+                self.refresh_menu(game);
+                return Ok(false);
+            }
+            else if pc == g.click { 0x8b231 }
+            else if pc >= g.first && pc <= g.first+160 && (pc-g.first)%40==0 { 0x8af07+pc-g.first }
+            else {return Ok(false)}
+        } else {pc};
+        match event {
+            0x4d5a4 => {
+                self.rows.push_front(self.current.take());
+                while matches!(self.rows.back(), Some(None)) { self.rows.pop_back(); }
+            }
+            0x4d06d | 0x4d1fe => {
+                self.pending = true;
+                self.current = None;
+            }
+            0x4d7cc | 0x4d7d4 | 0x4d8a8 | 0x4de7d | 0x4d59f if self.pending => {
+                self.pending = false;
+                let mut state = SaveStateSnapshotV1::capture_with_vm(game, tm.capture_snapshot_v1());
+                // Resume at the normal input loop even if skip captured the line at cleanup.
+                let context = &mut state.vm.contexts[tid as usize];
+                if context.cursor == 0x4de7d { context.cursor = 0x4d8a8; }
+                if let Some(flag) = context.stack.get_mut(context.cur_stack_base + 17).filter(|_| context.cursor != 0x4d59f) {
+                    *flag = Variant::Nil;
+                }
+                state.remove_unused_stack_space();
+                self.record_state(game, state)?;
+            }
+            pc @ (0x8af07 | 0x8af2f | 0x8af57 | 0x8af7f | 0x8afa7)
+                if game.inputs_manager.get_input_down() & 16 != 0 => {
+                if let Some(row) = voice_row(game) {
+                    tm.contexts[tid as usize].set_hd_row_hit((pc - 0x8af07) / 40 == row as usize);
+                }
+                return Ok(false);
+            }
+            0x8b231 if game.inputs_manager.get_input_down() & 16 != 0 => {
+                if let Some(row) = voice_row(game) {
+                    GLOBAL.lock().unwrap().set(crate::hd_rewind::game().map_or(1316, |g| g.selected), Variant::Int(row as i32 + 1));
+                    return Ok(false);
+                }
+                let selected = GLOBAL.lock().unwrap().get(crate::hd_rewind::game().map_or(1316, |g| g.selected)).and_then(Variant::as_int);
+                let age = selected.filter(|row| (1..=5).contains(row))
+                    .and_then(|row| dialogue_age((row - 1) as u32));
+                if let Some(age) = age {
+                    if self.restore(age + 1, game, tm)? { return Ok(true); }
+                }
+                tm.contexts[tid as usize].skip_hd_log_voice();
+                return Ok(false);
+            }
+            _ => return Ok(false),
+        }
+        self.refresh_menu(game);
+        Ok(false)
+    }
+
+    fn capture_hd(&mut self, game: &mut GameData, tm: &ThreadManager) -> Result<()> {
+        self.pending = false;
+        let mut state = SaveStateSnapshotV1::capture_with_vm(game, tm.capture_snapshot_v1());
+        state.remove_unused_stack_space();
+        self.record_state(game, state)
+    }
+    fn record_state(&mut self, game: &GameData, state: SaveStateSnapshotV1) -> Result<()> {
+                let extension = snapshot_codec::encode(&HdStateRef {
+                    camera: game.motion_manager.camera_snapshot(),
+                    history: &game.history_manager,
+                    fades: game.motion_manager.capture_active_fades(),
+                })?;
+                let mut bytes = Vec::new();
+                append_hd_state(&mut bytes, &extension)?;
+                append_state_chunk_v1(&mut bytes, &state)?;
+                let text = game.history_manager.current_content().unwrap_or(game.save_manager.get_current_script_content());
+                self.record(bytes, text.chars().take(88).collect())?;
+        Ok(())
+    }
+    pub(super) fn restore(&mut self, index: usize, game: &mut GameData, tm: &mut ThreadManager) -> Result<bool> {
+        let point = if index == 0 { self.current.as_ref() } else {
+            self.rows.get(index - 1).and_then(Option::as_ref)
+        };
+        let Some(point) = point else { return Ok(false) };
+        const MAX_RAW: u64 = 66 * 1024 * 1024;
+        let raw = point.raw();
+        let mut decoded = Vec::new();
+        let bytes = if let Some(raw) = &raw {
+            raw.bytes.as_slice()
+        } else {
+            for block in point.compress(None)? {
+                ZlibDecoder::new(block.as_slice()).take(MAX_RAW + 1 - decoded.len() as u64).read_to_end(&mut decoded)?;
+            }
+            decoded.as_slice()
+        };
+        anyhow::ensure!(bytes.len() as u64 <= MAX_RAW, "oversized rewind snapshot");
+        let Some(mut state) = try_decode_state_chunk_v1(bytes)? else { return Ok(false) };
+        let Some((camera, extra)) = read_hd_state(bytes)? else { return Ok(false) };
+        // Filter before apply starts the audio backend, including for legacy points.
+        if crate::hd_rewind::game().is_some() {
+            let target = extra.history.current_voice();
+            let stale = |path: &str| stale_voice(path, target);
+            for slot in &mut state.audio.bgm.slots {
+                if slot.path.as_deref().is_some_and(stale) { slot.playing = false; }
+            }
+            for slot in &mut state.audio.se.slots {
+                if slot.path.as_deref().is_some_and(stale) { slot.playing = false; }
+            }
+        }
+        state.apply(game, tm)?;
+        {
+            let mut globals = GLOBAL.lock().unwrap();
+            if let Some(g)=crate::hd_rewind::game() {globals.set(g.skip,Variant::Nil);} else {for id in [123,126,0x7ac]{globals.set(id, Variant::Nil);}}
+        }
+        if let Some(camera) = camera { game.motion_manager.restore_camera(camera); }
+        game.motion_manager.restore_active_fades(extra.fades);
+        game.history_manager = extra.history;
+        if index > 0 {
+            self.rows.drain(..index - 1);
+            self.current = self.rows.pop_front().flatten();
+        }
+        self.pending = false;
+        game.inputs_manager.set_flash();
+        game.save_manager.request_prepare_local_savedata();
+        self.refresh_menu(game);
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::script::Table;
+
+    #[test]
+    fn stale_voice_matches_only_the_target_line() {
+        for path in ["voice/0600330", "voice2/000600330", "VOICE_SV\\600330.ogg"] {
+            assert!(stale_voice(path, None));
+            assert!(stale_voice(path, Some(600320)));
+            assert!(!stale_voice(path, Some(600330)));
+        }
+        for path in ["BGM2/27", "se_env/012", "se_sys/001"] {
+            assert!(!stale_voice(path, None));
+        }
+    }
+
+    #[test]
+    fn log_click_restores_the_selected_occurrence_and_truncates_the_future() {
+        let mut tm = ThreadManager::new();
+        let mut game = GameData::default();
+        let mut history = History::default();
+        use crate::subsystem::resources::{input_manager::KeyCode, motion_manager::V3dMotionType, prim::PrimType};
+        let mut camera = game.motion_manager.camera_snapshot();
+        camera.set_v3d(120, -80, 900);
+        camera.set_motion(-140, 70, 1500, 1000, V3dMotionType::Linear, false).unwrap();
+        camera.exec_v3d_update(&game.motion_manager.prim_manager, false, 375);
+        let expected = camera.debug_dump();
+        for pc in [0x4d8a8, 0x4d7cc] {
+            game.motion_manager.restore_camera(camera.clone());
+            camera.exec_v3d_update(&game.motion_manager.prim_manager, false, 125);
+            tm.thread_start(0, 0x4d06d);
+            history.before_opcode(0, &mut game, &mut tm).unwrap();
+            game.history_manager.set_content("same".into());
+            tm.thread_start(0, pc);
+            history.before_opcode(0, &mut game, &mut tm).unwrap();
+            tm.thread_start(0, 0x4d5a4);
+            history.before_opcode(0, &mut game, &mut tm).unwrap();
+            game.history_manager.push();
+        }
+        {
+            let mut globals = GLOBAL.lock().unwrap();
+            globals.set(crate::hd_rewind::game().map_or(1316, |g| g.selected), Variant::Int(1));
+            for (id, key, value) in [(1327, 0, 3), (1324, 3, 1)] {
+                let mut table = Table::new();
+                table.insert(key, Variant::Int(value));
+                globals.set(id, Variant::Table(table));
+            }
+        }
+        let prims = &game.motion_manager.prim_manager;
+        prims.get_prim(0).set_draw_flag(true);
+        for (id, x, width) in [(2516, 50, 1050), (2513, 750, 70), (2554, 90, 70)] {
+            let mut p = prims.get_prim(id);
+            p.set_type(PrimType::PrimTypeTile);
+            p.set_draw_flag(true);
+            p.set_alpha(255);
+            p.set_parent(0);
+            p.set_x(x);
+            p.set_y(180);
+            p.set_w(width);
+            p.set_h(60);
+        }
+        tm.thread_start(0, 0x8b231);
+        game.inputs_manager.set_mouse_in(true);
+        game.inputs_manager.notify_mouse_down(KeyCode::MouseLeft);
+        game.inputs_manager.begin_frame();
+        for x in [100, 800] {
+            game.inputs_manager.notify_mouse_move(x, 200);
+            assert!(!history.before_opcode(0, &mut game, &mut tm).unwrap());
+            assert_eq!(tm.contexts[0].get_pc(), 0x8b231);
+        }
+        GLOBAL.lock().unwrap().set(crate::hd_rewind::game().map_or(1316, |g| g.selected), Variant::Nil);
+        game.inputs_manager.notify_mouse_move(300, 250);
+        assert!(!history.before_opcode(0, &mut game, &mut tm).unwrap());
+        assert_eq!(tm.contexts[0].get_pc(), 0x8b252);
+        tm.thread_start(0, 0x8b231);
+        GLOBAL.lock().unwrap().set(crate::hd_rewind::game().map_or(1316, |g| g.selected), Variant::Int(1));
+        game.inputs_manager.notify_mouse_move(300, 200);
+        assert_ne!(game.motion_manager.camera_snapshot().debug_dump(), expected);
+        assert!(history.before_opcode(0, &mut game, &mut tm).unwrap());
+        assert_eq!(game.motion_manager.camera_snapshot().debug_dump(), expected);
+        assert_eq!(tm.contexts[0].get_pc(), 0x4d8a8);
+        assert_eq!(game.history_manager.len(), 0);
+        assert!(history.rows.is_empty());
+    }
+    #[test]
+    fn f7_restores_a_point_older_than_the_native_log() {
+        let mut tm = ThreadManager::new();
+        let mut game = GameData::default();
+        let mut history = History::default();
+        for i in 0..101 {
+            let label = format!("line {i}");
+            tm.thread_start(0, 0x4d06d);
+            history.before_opcode(0, &mut game, &mut tm).unwrap();
+            game.history_manager.set_content(label);
+            tm.thread_start(0, 0x4d8a8);
+            history.before_opcode(0, &mut game, &mut tm).unwrap();
+            tm.thread_start(0, 0x4d5a4);
+            history.before_opcode(0, &mut game, &mut tm).unwrap();
+            game.history_manager.push();
+        }
+        assert_eq!(game.history_manager.len(), 100);
+        let (index, label) = game.save_manager.rewind_menu.last().unwrap();
+        assert_eq!(label, "line 0");
+        let index = *index;
+        let mut runner = super::super::VmRunner::new(tm);
+        runner.rewind = history;
+        game.save_manager.rewind_choice = Some((game.save_manager.rewind_revision, index));
+        runner.tick(&mut game, &mut Default::default(), 16).unwrap();
+        assert!(runner.waiting_for_jump_input);
+        assert_eq!(game.history_manager.current_content(), Some("line 0"));
+    }
+
+    #[test]
+    fn camera_and_primitives_from_scene_save_round_trip() {
+        let Ok(path) = std::env::var("FAVORITE_HD_CAMERA_TEST_SAVE") else { return };
+        let root = std::env::var("FAVORITE_HD_CAMERA_TEST_GAME").unwrap();
+        let mut game = GameData::default();
+        game.vfs = crate::subsystem::resources::vfs::Vfs::from_dir_ignoring_pack(
+            crate::script::parser::Nls::ShiftJIS,
+            std::sync::Arc::new(crate::host_api::std_fs::StdDir::new(&root)), Some("patch.bin")
+        ).unwrap();
+        let bytes = std::fs::read(path).unwrap();
+        let state = try_decode_state_chunk_v1(&bytes).unwrap().unwrap();
+        let (camera, _) = read_hd_state(&bytes).unwrap().unwrap();
+        let expected = camera.unwrap().debug_dump();
+        let mut tm = ThreadManager::new();
+        let mut history = History::default();
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(&bytes).unwrap();
+        history.current = Some(std::sync::Arc::new(Point::loaded(vec![Arc::new(encoder.finish().unwrap())], String::new())));
+        let mut different = game.motion_manager.camera_snapshot();
+        different.set_v3d(999, -888, 770);
+        game.motion_manager.restore_camera(different);
+        assert!(history.restore(0, &mut game, &mut tm).unwrap());
+        assert_eq!(game.motion_manager.camera_snapshot().debug_dump(), expected);
+        assert_eq!(snapshot_codec::encode(&game.motion_manager.prim_manager.capture_snapshot_v1()).unwrap(),
+                   snapshot_codec::encode(&state.motion.prim_manager).unwrap());
+        println!("Recovered scene camera: {expected}");
+    }
+
+    #[test]
+    fn recently_completed_row_survives_reentry_before_the_wait_loop() {
+        let mut game = GameData::default();
+        let mut tm = ThreadManager::new();
+        let mut history = History::default();
+        game.history_manager.set_content("recent line".into());
+        for pc in [0x4d06d, 0x4cf38, 0x4d7d4, 0x4d5a4] {
+            tm.thread_start(0, pc);
+            history.before_opcode(0, &mut game, &mut tm).unwrap();
+        }
+        assert!(history.restore(1, &mut game, &mut tm).unwrap());
+        assert_eq!(game.history_manager.current_content(), Some("recent line"));
+    }
+
+    #[test]
+    fn hd_script_selected_row_restores_recent_dialogue() {
+        use crate::script::parser::{Nls, Parser};
+        use crate::subsystem::resources::input_manager::KeyCode;
+        let Ok(path) = std::env::var("FVP_TEST_HD_HCB") else { return };
+        assert!(crate::hd_rewind::detect(&Parser::new(path, Nls::GBK).unwrap()));
+        let profile = crate::hd_rewind::game().unwrap();
+        let mut tm = ThreadManager::new();
+        let mut game = GameData::default();
+        let mut history = History::default();
+        let slot = std::fs::read(std::env::var("FVP_TEST_HD_SAVE").unwrap()).unwrap();
+        let state = try_decode_state_chunk_v1(&slot).unwrap().unwrap();
+        game.motion_manager.prim_manager.apply_snapshot_v1(&state.motion.prim_manager);
+        let expected_scene = snapshot_codec::encode(&game.motion_manager.prim_manager.capture_snapshot_v1()).unwrap();
+        let mut camera = game.motion_manager.camera_snapshot();
+        camera.set_v3d(120, -80, 900);
+        camera.set_motion(-140, 70, 1500, 1000,
+            crate::subsystem::resources::motion_manager::V3dMotionType::Linear, false).unwrap();
+        camera.exec_v3d_update(&game.motion_manager.prim_manager, false, 375);
+        let expected_camera = camera.debug_dump();
+        game.motion_manager.restore_camera(camera.clone());
+        // Keep the previous voice playing across a silent line, as when advancing quickly.
+        use crate::host_api::{AudioParams, AudioStreamId};
+        use crate::rfvp_audio::{AudioBackend, AudioManager, SoundSource, Tween};
+        use crate::subsystem::resources::vfs::Vfs;
+        #[derive(Default)]
+        struct Playback(std::sync::Mutex<HashSet<u32>>);
+        impl AudioBackend for Playback {
+            fn load(&self, _: AudioStreamId, _: &SoundSource, _: &Vfs) -> Result<()> { Ok(()) }
+            fn unload(&self, id: AudioStreamId) { self.stop(id, Tween::default()); }
+            fn play(&self, id: AudioStreamId, _: AudioParams, _: Tween, _: &Vfs) -> Result<()> {
+                self.0.lock().unwrap().insert(id.0);
+                Ok(())
+            }
+            fn set_params(&self, _: AudioStreamId, _: AudioParams, _: Tween) {}
+            fn stop(&self, id: AudioStreamId, _: Tween) { self.0.lock().unwrap().remove(&id.0); }
+            fn is_playing(&self, id: AudioStreamId) -> bool { self.0.lock().unwrap().contains(&id.0) }
+            fn set_master_volume(&self, _: f32) {}
+        }
+        let audio = AudioManager::with_backend(Box::<Playback>::default());
+        game.bgm_player = crate::audio_player::BgmPlayer::new(std::sync::Arc::new(audio));
+        for (slot, path) in [(1, "BGM2/27"), (3, "voice/0600330")] {
+            game.bgm_player.load_named(slot, path, &game.vfs).unwrap();
+            game.bgm_player.play(slot, slot == 1, 1.0, 0.5, Tween::default(), &game.vfs).unwrap();
+        }
+        game.history_manager.set_voice(600330);
+        for (i, label) in ["previous", "recent"].into_iter().enumerate() {
+            game.history_manager.set_content(label.into());
+            tm.thread_start(0, profile.rows[i] as u32);
+            history.before_opcode(0, &mut game, &mut tm).unwrap();
+            if i == 0 {
+                tm.thread_start(0, profile.capture[1] as u32);
+                history.before_opcode(0, &mut game, &mut tm).unwrap();
+            }
+            tm.thread_start(0, profile.commit as u32);
+            history.before_opcode(0, &mut game, &mut tm).unwrap();
+            game.history_manager.push();
+        }
+        {
+            let mut globals = GLOBAL.lock().unwrap();
+            globals.set(profile.selected, Variant::Int(2));
+            for (id, key, value) in [(profile.selected+11, 1, 4), (profile.selected+8, 4, 0)] {
+                let mut table = Table::new();
+                table.insert(key, Variant::Int(value));
+                globals.set(id, Variant::Table(table));
+            }
+        }
+        tm.thread_start(0, profile.click as u32);
+        camera.exec_v3d_update(&game.motion_manager.prim_manager, false, 125);
+        assert_ne!(camera.debug_dump(), expected_camera);
+        game.motion_manager.restore_camera(camera);
+        game.inputs_manager.set_mouse_in(true);
+        game.inputs_manager.notify_mouse_down(KeyCode::MouseLeft);
+        game.inputs_manager.begin_frame();
+        game.motion_manager.prim_manager.get_prim(0).set_draw_flag(true);
+        // Put the two voice targets on opposite sides of the 1920-wide layout.
+        for (id, x) in [(2514, 180), (2555, 1490)] {
+            let mut p = game.motion_manager.prim_manager.get_prim(id);
+            p.set_type(crate::subsystem::resources::prim::PrimType::PrimTypeTile);
+            p.set_draw_flag(true);
+            p.set_alpha(255);
+            p.set_parent(0);
+            p.set_x(x);
+            p.set_y(200);
+            p.set_w(70);
+            p.set_h(60);
+        }
+        for x in [200, 1500] {
+            game.inputs_manager.notify_mouse_move(x, 220);
+            assert!(!history.before_opcode(0, &mut game, &mut tm).unwrap());
+            assert_eq!(tm.contexts[0].get_pc(), profile.click);
+            assert_eq!(GLOBAL.lock().unwrap().get(profile.selected).and_then(Variant::as_int), Some(2));
+        }
+        for x in [400, 1300] {
+            game.inputs_manager.notify_mouse_move(x, 220);
+            assert_eq!(voice_row(&game), None);
+        }
+        assert!(history.before_opcode(0, &mut game, &mut tm).unwrap());
+        assert!(game.bgm_player.is_playing(1));
+        assert!(!game.bgm_player.is_playing(3), "stale voice replayed on silent LOG row");
+        assert_eq!(game.history_manager.current_content(), Some("recent"));
+        assert_eq!(game.motion_manager.camera_snapshot().debug_dump(), expected_camera);
+        assert_eq!(snapshot_codec::encode(&game.motion_manager.prim_manager.capture_snapshot_v1()).unwrap(), expected_scene);
+        // F7 uses the same restore entry point. A matching voice still plays.
+        assert!(history.restore(1, &mut game, &mut tm).unwrap());
+        assert!(game.bgm_player.is_playing(3));
+    }
+
+    #[test]
+    fn pending_point_can_restore_then_finish_for_save() {
+        let mut game = GameData::default();
+        let mut tm = ThreadManager::new();
+        game.history_manager.set_content("queued".into());
+        let mut bytes = Vec::new();
+        let extra = snapshot_codec::encode(&HdStateRef {
+            camera: game.motion_manager.camera_snapshot(), history: &game.history_manager,
+            fades: game.motion_manager.capture_active_fades(),
+        }).unwrap();
+        append_hd_state(&mut bytes, &extra).unwrap();
+        let state = SaveStateSnapshotV1::capture_with_vm(&mut game, tm.capture_snapshot_v1());
+        append_state_chunk_v1(&mut bytes, &state).unwrap();
+        // Deliberately leave the point unsubmitted, so the worker cannot win the race.
+        let point = Arc::new(Point { label: "queued".into(), blocks: OnceLock::new(),
+            raw: Mutex::new(Some(Arc::new(Raw { bytes, reserved: 0 }))) });
+        let mut history = History::default();
+        history.rows.push_front(Some(point.clone()));
+        let prepared = history.clone();
+        game.history_manager.set_content("later".into());
+        assert!(history.restore(1, &mut game, &mut tm).unwrap());
+        assert_eq!(game.history_manager.current_content(), Some("queued"));
+        assert!(point.blocks.get().is_none());
+        let mut saved = prepared.settled().unwrap();
+        assert!(point.raw().is_none());
+        assert!(saved.restore(1, &mut game, &mut tm).unwrap());
+        assert_eq!(game.history_manager.current_content(), Some("queued"));
+    }
+
+    #[test]
+    fn worker_completes_without_save_and_oversized_input_falls_back() {
+        let mut history = History::default();
+        history.record(vec![7; 4096], "worker".into()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !history.changed.load(Ordering::Acquire) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(history.current.as_ref().unwrap().raw().is_none());
+        let mut large = Vec::with_capacity(QUEUE_LIMIT + 1);
+        large.extend_from_slice(b"oversize");
+        history.record(large, "fallback".into()).unwrap();
+        assert!(history.current.as_ref().unwrap().raw().is_none());
+    }
+
+    #[test]
+    fn long_session_shares_unchanged_scene_blocks() {
+        // A changing prefix models the variable-sized LOG at the front of a snapshot.
+        let mut seed = 0x12345678u32;
+        let scene: Vec<_> = (0..1024 * 1024).map(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as u8
+        }).collect();
+        let mut history = History::default();
+        for line in 0..40 {
+            let mut state = vec![7; line + 1];
+            state.extend_from_slice(&scene);
+            history.record(state, line.to_string()).unwrap();
+            history.rows.push_front(history.current.take());
+        }
+        assert_eq!(history.settled().unwrap().rows.iter().flatten().count(), 40);
+    }
+
+    #[test]
+    fn unnamed_history_row_takes_the_scripts_empty_name_branch() {
+        use crate::subsystem::components::syscalls::history::{history_set, history_get};
+        let mut game = GameData::default();
+        history_set(&mut game, &Variant::Int(0), &Variant::String("speaker".into())).unwrap();
+        history_set(&mut game, &Variant::Int(0), &Variant::Nil).unwrap();
+        game.history_manager.push();
+        game.history_manager.push();
+        for index in [0, 1] {
+            let mut name = history_get(&mut game, &Variant::Int(0), &Variant::Int(index)).unwrap();
+            assert_eq!(name.as_string().map(String::as_str), Some(""));
+            name.not_equal(&Variant::ConstString(String::new(), 0x8b9fd));
+            assert!(name.is_nil(), "the LOG script should hide the portrait");
+        }
+        assert!(history_get(&mut game, &Variant::Int(0), &Variant::Int(2)).unwrap().is_nil());
+    }
+}
