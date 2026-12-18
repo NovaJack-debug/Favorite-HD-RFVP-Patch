@@ -4,7 +4,7 @@ RFVP 使用两倍逻辑分辨率建立渲染目标并栅格化文字，窗口尺
 
 启动器从系统字体目录、用户字体目录和字体注册表项收集字体。SystemFonts.cs 读取字体名称及 TTC 字体集合，Sync-Fonts.ps1 按字体家族选择字重，并生成字体路径清单，普通字体按原路径读取，TTC 的附加字族单独缓存。Adapt-HD.ps1 在检查脚本指令后调整字体菜单的字号和额外字距。
 
-核心入口在 engine/crates/rfvp/src/app.rs 的 desired_render_target_backing_size 和每帧的 text_render_scale。fix-fonts.py 仅在构建时运行。
+核心入口在 engine/crates/rfvp/src/app.rs 的 desired_render_target_backing_size 和每帧的 text_render_scale。tools/fix-fonts.py 仅在构建时运行。
 
 ## 1.03 的正文可读性
 
@@ -19,3 +19,13 @@ RFVP 使用两倍逻辑分辨率建立渲染目标并栅格化文字，窗口尺
 启动器分别配对 WhiteEternity.hcb 与 WhiteEternity-CN.chb、AstralAirFinale.hcb 与 AstralAir_FHD_Finale-CN.chb。存在对应 CHB 时自动选用 GBK，否则按 Shift-JIS 读取 HCB。Adapt-HD.ps1 校验两个版本的菜单指令后，分别调整当前字体标签和字体候选行。
 
 两作的 1024×202 正文框使用逻辑字号 42，脚本给正文设置了 −5 的额外字距，而 LOG 为 0。独立文字分支通过正文框尺寸、字号、字距、描边、阴影和右侧预留宽度识别该布局。匹配后，测量、换行和绘制统一按 LOG 的 0 字距处理。若最后一行超出正文框，仅对当前页按 42、38、34、30 的顺序尝试更小字号，采用第一个能容纳全文的字号。下一页重新从 42 开始。该调整适用于所选字体，不修改存档中的字距，也不改变 LOG、姓名栏和字体菜单。
+
+## 移植与验收
+
+核心文件位于 engine/crates/rfvp/src，主要入口为 app.rs 的 desired_render_target_backing_size、text_render_scale 和 subsystem/resources/text_manager.rs。
+
+先核对脚本坐标和合成尺寸，再接入字形栅格化、字体清单和缺字回退。保持纹理按原始尺寸上传，最终输出时再适配屏幕。
+
+**验收**　在 2560×1600 屏幕检查画面区域为 2560×1440。比较白云背景文字、发丝和字体菜单。
+
+**限制**　不改写素材，不补绘低分辨率图片。字号快捷键和逐字阴影见 adaptive-text。

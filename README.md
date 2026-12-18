@@ -1,49 +1,31 @@
-# Favorite HD RFVP Patch
+# Favorite HD · 高清渲染（hd-text）
 
-基于 RFVP 为 FAVORITE 社 HD 作品实现高清文字与系统字体。兼容《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星辰恋曲的白色永恒 HD》《星辰恋曲的白色永恒 Finale HD》。本项目由 AI 编写。
+文字、立绘与 CG 共用两倍宽高的合成画布，支持系统字体和缺字回退。
 
-## 下载与使用
+[下载最新正式版 · Windows x64](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/latest) · [主线与实机截图](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch) · [全部分支](docs/branches.md)
 
-1.05 统一白永两作正文与 LOG 额外字距，长段落按页调整字号。
+这是可独立构建的功能参考分支。玩家请下载主线整合包。专题构建仅供验证，测试前请使用独立游戏副本。
 
-从 [1.06 Release](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/tag/1.06) 下载 Windows x64 压缩包。将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏的 HCB 文件旁，双击 **Favorite-HD.exe** 或 **Start.cmd** 即可运行。发行版无需 Python。
+支持《星空的记忆 HD》《星空的记忆 Eternal Heart HD》《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星辰恋曲的白色永恒 HD》《星辰恋曲的白色永恒 Finale HD》。
 
-播放器直接读取游戏资源，在内存中适配脚本。补丁进度保存在游戏目录的 `Favorite-HD-Data`。卸载时退出游戏，移除上述两个启动文件和 `Favorite-HD` 文件夹即可。保留 `Favorite-HD-Data` 可供以后继续使用。
+## 实现与移植
 
-1.03 略微放大带描边的正文，并为浅色字形增加暗边和右下阴影。逻辑字距和换行规则保持不变。
+主要入口为 app.rs 的 desired_render_target_backing_size、text_render_scale 和 subsystem/resources/text_manager.rs。
 
-## 分支与技术文档
+先核对脚本坐标和合成尺寸，再接入字形栅格化、字体清单和缺字回退。保持纹理按原始尺寸上传，最终输出时再适配屏幕。
 
-main 和 Release 提供三合一版本。独立源码分支为 [gallery-zoom](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/gallery-zoom)、[hd-text](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/hd-text)、[text-rewind](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/tree/text-rewind)。
+不改写素材，不补绘低分辨率图片。字号快捷键和逐字阴影见 adaptive-text。
 
-- [高清文字与系统字体的实现原理](docs/hd-text.md)
+## 验证方法
 
-## 构建当前分支
+在 2560×1600 屏幕检查画面区域为 2560×1440。比较白云背景文字、发丝和字体菜单。
 
-在 Windows x64 准备 Rust 和 RFVP 的原生构建依赖，取得 [RFVP 基线源码](https://github.com/xmoezzz/rfvp/tree/1f0c2795f26e3a7d705980f7de2a8891a513281c)，将本分支 engine 目录的内容覆盖到构建副本根目录。
+共用启动器支持汉化脚本单独启动。日文模式仍需原版 HCB。用 `Start.cmd --check` 检查安装，反馈前请遮盖日志中的个人路径。
 
-先在自己的 Python 环境安装 fontTools，然后从补丁源码根目录运行以下命令。两个路径分别指向基线原字体和构建副本中的对应目录。
+## 开发文档
 
-```text
-python fix-fonts.py --source 原字体目录 构建副本/crates/rfvp/src/subsystem/resources/fonts
-```
+[高清渲染](docs/technical/hd-text.md) · [立绘与 CG 实测](docs/technical/hd-display.md) · [启动检查与错误码](docs/troubleshooting/startup.md)
 
-在引擎构建副本根目录运行 `cargo build --release --locked -p rfvp --bin rfvp --target x86_64-pc-windows-gnu`。在游戏目录下新建 Favorite-HD 文件夹，将产出的 rfvp.exe 命名为 FVP-Player.exe 放入其中，并放入本分支根目录的所有 PS1、JSON、NVSG 和 CS 文件。把 Start.cmd 和编译生成的 Favorite-HD.exe 放到 HCB 旁。图形启动器可用 Windows 自带的 .NET Framework C# 编译器构建。
+[构建和测试](docs/build.md) · [分支维护](docs/branches.md) · [MPL-2.0](LICENSE) · [第三方许可](licenses)
 
-```bat
-"%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /out:Favorite-HD.exe tools\Launcher.cs
-```
-
-项目使用 [MPL-2.0](LICENSE)，第三方组件保留 [licenses](licenses) 中的原许可。
-
-## 致谢
-
-- [RFVP](https://github.com/xmoezzz/rfvp) 提供 FVP 虚拟机和渲染引擎。
-- [fontTools](https://github.com/fonttools/fonttools) 用于检查及修复构建时嵌入的字体。
-- [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw) 提供 Windows x64 发行版使用的链接工具链。
-- [ShinkiEMU](https://github.com/Project-Shinkirou/ShinkiEMU) 提供引擎继承的兼容资料。
-
-## 友情链接
-
-- [樱花萌放高清补丁](https://github.com/NovaJack-debug/Sakura-1440p-patch)
-- [FVP 文本回跳补丁](https://github.com/NovaJack-debug/fvp-text-jump)
+基于 [RFVP](https://github.com/xmoezzz/rfvp)，本项目由 AI 编写。

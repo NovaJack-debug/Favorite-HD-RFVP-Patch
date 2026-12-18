@@ -1,0 +1,46 @@
+{
+  "Id": "WhiteEternity",
+  "Title": "星辰恋曲的白色永恒 HD",
+  "JP": "WhiteEternity.hcb",
+  "CN": "WhiteEternity-CN.chb",
+  "Exe": "WhiteEternity_FHD.exe",
+  "First": 1867,
+  "Count": 2060,
+  "Packs": [
+    "graph",
+    "graph_bg",
+    "graph_bs",
+    "graph_vis",
+    "bgm",
+    "bgm2",
+    "se",
+    "se_env",
+    "se_sys",
+    "voice",
+    "graph_sd",
+    "graph_vis2",
+    "voice_sv",
+    "graph_vis3"
+  ],
+  "Menu": {
+    "Exit": 267725,
+    "Current": 686769,
+    "List": 699560
+  },
+  "Gallery": {
+    "Kind": "Astral",
+    "Renderer": 462457,
+    "Sites": [
+      351105,
+      351532,
+      351636,
+      351784,
+      351927,
+      352185,
+      352342,
+      352529,
+      352713,
+      644969
+    ]
+  }
+}

@@ -1,17 +1,11 @@
-"""Rebuild the RFVP 1.22 JP executable's four embedded TrueType resources.
-
-Usage: python fix-fonts.py input.exe upstream-fonts-directory output.exe
-Requires fontTools. No instruction or data offsets in the executable move.
-"""
-from hashlib import sha256
+"""Repair the four embedded RFVP fonts in an isolated build tree."""
+import argparse
 from io import BytesIO
 from pathlib import Path
-import sys
 import unicodedata
 
 from fontTools.ttLib import TTFont
 
-EXPECTED = "9aeaac5b7f7346b8cefee80ba509f43c13a1417eab5d5f6bddfca117132254bd"
 FACES = ("MSGOTHIC.TTF", "MSMINCHO.TTF", "MS-PGothic.ttf", "MS-PMincho-2.ttf")
 
 
@@ -49,27 +43,17 @@ def repair(raw):
 
 
 def main():
-    if sys.argv[1:2] == ["--source"]:
-        src, dest = map(Path, sys.argv[2:])
-        dest.mkdir(parents=True, exist_ok=True)
-        for face in FACES:
-            replacement, removed = repair((src / face).read_bytes())
-            (dest / face).write_bytes(replacement)
-            print(face, "empty letter mappings removed:", len(removed))
-        return
-    src, font_dir, dest = map(Path, sys.argv[1:])
-    exe = bytearray(src.read_bytes())
-    if sha256(exe).hexdigest() != EXPECTED:
-        raise ValueError("expected the unmodified 1.22 JP release")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, required=True)
+    parser.add_argument("destination", type=Path)
+    args = parser.parse_args()
+    if args.source.resolve() == args.destination.resolve():
+        parser.error("use a separate output directory")
+    args.destination.mkdir(parents=True, exist_ok=True)
     for face in FACES:
-        raw = (font_dir / face).read_bytes()
-        start = exe.find(raw)
-        if start < 0 or exe.find(raw, start + 1) >= 0:
-            raise ValueError("font resource mismatch: " + face)
-        replacement, removed = repair(raw)
-        exe[start:start+len(raw)] = replacement
+        replacement, removed = repair((args.source / face).read_bytes())
+        (args.destination / face).write_bytes(replacement)
         print(face, "empty letter mappings removed:", len(removed))
-    dest.write_bytes(exe)
 
 
 if __name__ == "__main__":
