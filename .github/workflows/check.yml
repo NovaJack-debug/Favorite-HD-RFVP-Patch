@@ -10,7 +10,7 @@ jobs:
   check:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -20,7 +20,7 @@ jobs:
       - name: Check shared files on all six branches
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         run: ./tools/Check-Branches.ps1 -Prefix origin/
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Prepare build dependencies
@@ -30,12 +30,13 @@ jobs:
           $rev = (Get-Content ./UPSTREAM -Raw).Trim()
           if ($rev -notmatch '^[a-f0-9]{40}$') { throw 'Invalid revision' }
           "RFVP_REV=$rev" >> $env:GITHUB_ENV
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           repository: xmoezzz/rfvp
           ref: ${{ env.RFVP_REV }}
           path: build/upstream
           persist-credentials: false
+      - uses: ./.github/actions/rust-cache
       - name: Build, run regression tests and verify packages
         run: ./tools/Build-HD.ps1 -Upstream ./build/upstream -Output ./dist -Test
       - uses: actions/upload-artifact@v4

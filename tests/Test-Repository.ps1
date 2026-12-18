@@ -14,6 +14,11 @@ if($branch -eq 'main'){
 foreach($item in [IO.File]::ReadAllLines("$repo/tools/Shared-Files.txt")){
     if(![IO.File]::Exists("$repo/$item")){throw "缺少 $item"}
 }
+foreach($kind in 'bug','feature'){
+    $template=[IO.File]::ReadAllText("$repo/.github/ISSUE_TEMPLATE/$kind.md")
+    if($template -notmatch '(?s)^---\r?\nname: [^\r\n]+\r?\nabout: [^\r\n]+\r?\n.*?\r?\n---\r?\n' -or
+        !$readme.Contains("/issues/new?template=$kind.md")){throw "Issue 模板或入口错误 $kind"}
+}
 $src='engine/crates/rfvp/src'
 $checks=@(
     @('fonts','scripts/fonts/Sync-Fonts.ps1',@('main','adaptive-text','hd-text')),
