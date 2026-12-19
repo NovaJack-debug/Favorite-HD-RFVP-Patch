@@ -20,7 +20,7 @@ FAVORITE 七款 HD 作品的 Windows x64 补丁。支持文字、立绘和 CG �
 
 **旧包没有 Steam-Setup.cmd 时**，在文件资源管理器中打开含 `Favorite-HD.exe` 的补丁目录，点地址栏，输入 `cmd` 并回车。在弹出的命令提示符中输入 `Favorite-HD.exe --steam-setup` 并回车。`--steam-setup` 是参数，文件夹里只需找 `Favorite-HD.exe`。独立目录安装时还需指定游戏路径，详见 [Steam 官中安装说明](docs/steam.md)。
 
-**还要装 B 站正月和小陨石Moon-Mare的补丁方案一 或 [GitHub（小黑盒冬日的旅人）的方案](https://github.com/Madao-1639/Hoshizora_no_Memoria_CN_HD_Port)** 请先在英文原版上运行一次新版设置，看到「英文原件缓存完整」后再装第三方补丁。仅解压不会缓存。已装第三方补丁请看 [安装顺序与原件恢复](docs/steam.md#与第三方补丁共存)。可选的 **Memoria-Extra-Tools** 使用独立目录和存档，入口为该包里的 `Setup.cmd`。
+**还要装 [B 站正月和小陨石Moon-Mare的补丁方案一](https://space.bilibili.com/350821240) 或 [GitHub（小黑盒冬日的旅人）的方案](https://github.com/Madao-1639/Hoshizora_no_Memoria_CN_HD_Port)** 请先在英文原版上运行一次新版设置，看到「英文原件缓存完整」后再装第三方补丁。仅解压不会缓存。已装第三方补丁请看 [安装顺序与原件恢复](docs/steam.md#与第三方补丁共存)。可选的 **Memoria-Extra-Tools** 使用独立目录和存档，入口为该包里的 `Setup.cmd`。
 
 ### 七作常规版
 
