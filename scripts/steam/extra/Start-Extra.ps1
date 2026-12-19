@@ -33,9 +33,12 @@ if($ImportSD){
     Write-Output '244 项已校验并缓存。接下来请恢复 Steam 英文 HD 版，再运行 Start-SD.cmd。'
     return
 }
-Assert-Asset "$Game/Hoshimemo_HD.hcb" '9F25D1D2CE06337B08ED3F524A93DDCE61CAD47C59A38723A762071AEE3F872A' '[E01] 需要 Steam 英文 HD 原版 Build 18442840'
+. "$PSScriptRoot/Memoria-Compat.ps1"
+if(![IO.File]::Exists("$Game/Hoshimemo_HD.hcb")){throw '[E01] 缺少 Steam 本篇 Hoshimemo_HD.hcb'}
+$hash=(Get-FileHash -LiteralPath "$Game/Hoshimemo_HD.hcb").Hash
+$base=Resolve-MemoriaBase -Game $Game -Cache $data -Hash $hash -Extra -DryRun:$PrepareOnly
 Assert-Asset "$Game/graph_vis1.bin" '7888AFD280F5E412CB9EE0CD69AFC4885FF7AB2E5A9E1A4188A33AC691819341' '[E02] 需要原版高清资源包'
-if(!(Test-Path -LiteralPath "$Game/graph_vis.bin") -or (Get-Item -LiteralPath "$Game/graph_vis.bin").Length -ne 1972841655){throw '[E03] 请先恢复 Steam 英文 HD 资源。'}
+if(!$base.Assets.AlternativeVis -and (!(Test-Path -LiteralPath "$Game/graph_vis.bin") -or (Get-Item -LiteralPath "$Game/graph_vis.bin").Length -ne 1972841655)){throw '[E03] 请先恢复 Steam 英文 HD 资源。'}
 foreach($asset in 'graph','graph_bs','graph_vis2.bin','graph_bg.bin','voice.bin','voice2.bin','se.bin','bgm.bin'){
     if(!(Test-Path -LiteralPath (Join-Path $Game $asset))){throw "缺少 $asset"}
 }
@@ -64,7 +67,7 @@ if($Mode -eq 'HD'){
 }
 $scriptFile="$data/Story.hcb"
 $cnFile="$data/Memoria.hcb"
-Assert-Asset $scriptFile '16B5D4F754B0A341B0445107F1935C87547B0F26339026408C3236C31C52ED95' '[E04] 需要所支持的本机中文脚本，见使用说明'
+Assert-Asset $scriptFile $memoriaAlternative '[E04] 需要所支持的本机中文脚本，见使用说明'
 Assert-Asset $cnFile '7757FEA248F482B38285521FF412255A8BD3FEFFFE084DFC9F5FE357AA525343' '[E05] 需要本机 Steam 官中脚本提供设置标签'
 $bytes=[IO.File]::ReadAllBytes($scriptFile)
 $menu=[pscustomobject]@{Exit=228431;Current=556437;List=569634}
@@ -100,10 +103,12 @@ if($Unlocked){
     }
 }
 $languageFile=Join-Path $save 'language.txt'
-$english=[IO.File]::Exists($languageFile) -and [IO.File]::ReadAllText($languageFile).Trim() -eq 'en'
+$english=$base.HD -and [IO.File]::Exists($languageFile) -and [IO.File]::ReadAllText($languageFile).Trim() -eq 'en'
+if($base.Note){Write-Output $base.Note}
 if($CheckOnly){
     $lang=if($english){'en'}else{'zh'}
-    Write-Output "$Mode OK | 244 | $([IO.Path]::GetFileName($pack))$albumInfo | Alt+L ($lang) | $save"
+    $display=if($base.HD){"Alt+L ($lang)"}else{'仅中文'}
+    Write-Output "$Mode OK | 244 | $([IO.Path]::GetFileName($pack))$albumInfo | $display | $save"
     return
 }
 [void][IO.Directory]::CreateDirectory("$save/save")
@@ -114,13 +119,16 @@ $start.WorkingDirectory=$Game
 $start.UseShellExecute=$false
 $start.RedirectStandardInput=$true
 $start.Arguments='--project-dir "'+$Game+'" --nls gbk --system-font --text-hidpi true'
-foreach($key in 'FAVORITE_HD_LANGUAGE_FILE','FAVORITE_HD_ENGLISH','FAVORITE_HD_FINALE','FAVORITE_HD_EH_MARKER','FVP_HCB_ROOT'){
+foreach($key in 'FAVORITE_HD_LANGUAGE_FILE','FAVORITE_HD_ENGLISH','FAVORITE_HD_FINALE','FAVORITE_HD_EH_MARKER','FVP_HCB_ROOT','FAVORITE_MEMORIA_EN'){
     $start.EnvironmentVariables.Remove($key)
 }
 $start.EnvironmentVariables['FAVORITE_HD_DIRECT']='1'
 $start.EnvironmentVariables['FAVORITE_HD_STEAM_SAVE']=$save
-$start.EnvironmentVariables['FAVORITE_HD_LANGUAGE_FILE']=$languageFile
-$start.EnvironmentVariables['FAVORITE_MEMORIA_EN']=Join-Path $Game 'Hoshimemo_HD.hcb'
+Set-MemoriaAssets $start $base
+if($base.HD){
+    $start.EnvironmentVariables['FAVORITE_HD_LANGUAGE_FILE']=$languageFile
+    $start.EnvironmentVariables['FAVORITE_MEMORIA_EN']=$base.HD
+}
 if($english){
     $start.EnvironmentVariables['FAVORITE_HD_ENGLISH']='1'
 }

@@ -1,5 +1,6 @@
-﻿param([string]$Game,[string]$Script,[string]$Chinese,[string]$HD)
+﻿param([string]$Game,[string]$Script,[string]$Chinese,[string]$HD,[string]$ImportSteamHD,[switch]$SkipBackupPrompt)
 $ErrorActionPreference='Stop'
+. "$PSScriptRoot/Memoria-Compat.ps1"
 $root=Split-Path $PSScriptRoot -Parent
 $data=Join-Path $root 'Data'
 [void][IO.Directory]::CreateDirectory($data)
@@ -44,15 +45,21 @@ function Import-ScriptFile([string]$File,[string]$Name,[string]$Digest){
     }finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
 }
 if(!$Game){$Game=Read-Host 'Steam 本篇目录'}
-$Game=$Game.Trim().Trim('"')
+$Game=[IO.Path]::GetFullPath($Game.Trim().Trim('"'))
 if(!(Test-Path -LiteralPath "$Game/Hoshimemo_HD.hcb")){throw '游戏目录错误'}
+$hash=(Get-FileHash -LiteralPath "$Game/Hoshimemo_HD.hcb").Hash
+$promptMode=if($SkipBackupPrompt){'None'}else{'Console'}
+$base=Resolve-MemoriaBase -Game $Game -Cache $data -Hash $hash -Backup $ImportSteamHD -Extra -Prompt $promptMode
+if($base.Note){Write-Output $base.Note}
+if($base.HD -and $base.Assets.Keys.Count -eq 270){Write-Output '英文原件缓存完整（英文脚本、269 项界面和 1 项 CG 资源）。'}
+if(!$Script -and $base.Alternative){$Script="$Game/Hoshimemo_HD.hcb"}
 if(!$Chinese){
     foreach($source in @("$Game/Memoria.hcb","$root/../Player/Favorite-HD-Data/Steam-715580/Memoria.hcb","$Game/Favorite-HD-Data/Steam-715580/Memoria.hcb")){
         if([IO.File]::Exists($source)){$Chinese=$source;break}
     }
 }
 if(!$Script -and ![IO.File]::Exists("$data/Story.hcb")){$Script=Read-Host '请拖入 B 站任一原始 7z 或其中的 Hoshimemo_HD.hcb'}
-Import-ScriptFile $Script 'Story.hcb' '16B5D4F754B0A341B0445107F1935C87547B0F26339026408C3236C31C52ED95'
+Import-ScriptFile $Script 'Story.hcb' $memoriaAlternative
 Import-ScriptFile $Chinese 'Memoria.hcb' '7757FEA248F482B38285521FF412255A8BD3FEFFFE084DFC9F5FE357AA525343'
 $settings=@{Game=$Game}
 if([IO.File]::Exists("$root/Start-HD.cmd") -and ![IO.File]::Exists("$data/LocalHD.bin")){

@@ -6,11 +6,23 @@ FAVORITE 七款 HD 作品的 Windows x64 补丁。支持文字、立绘和 CG �
 
 ## 下载与安装
 
-**Steam《星空的记忆》本篇** 请单独下载 Memoria-Steam 包，按 [Steam 官中安装说明](docs/steam.md) 导入自己的简中脚本，使用英文 HD 资源。无需七作主包或补全包。可选的 Memoria-Extra-Tools 有独立启动入口和存档，请在单独目录使用。
-
 **[下载最新正式版 · Windows x64](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/latest)** · [使用说明](使用说明.md) · [更新日志](CHANGELOG.md)
 
 [中文故障反馈](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/issues/new?template=bug.md) · [中文改进建议](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/issues/new?template=feature.md)
+
+### Steam《星空的记忆》本篇
+
+玩官中只需下载文件名含 **Memoria-Steam** 的 ZIP。无需七作主包、补全工具或第三方补丁。
+
+1. 若 Steam 里装的是简中版，先将游戏目录的 `Memoria.hcb` 复制到游戏目录外备份。再把 Steam 游戏语言改成英语，等高清资源下载完成。
+2. 完整解压补丁。1.12 起可直接双击 **Steam-Setup.cmd**。按提示定位游戏，导入备份的 `Memoria.hcb`。
+3. 复制设置窗口生成的整行启动选项，粘贴到 Steam 库 → 右键游戏 → 属性 → 通用 → 启动选项。以后从 Steam 库启动。
+
+**旧包没有 Steam-Setup.cmd 时**，在文件资源管理器中打开含 `Favorite-HD.exe` 的补丁目录，点地址栏，输入 `cmd` 并回车。在弹出的命令提示符中输入 `Favorite-HD.exe --steam-setup` 并回车。`--steam-setup` 是参数，文件夹里只需找 `Favorite-HD.exe`。独立目录安装时还需指定游戏路径，详见 [Steam 官中安装说明](docs/steam.md)。
+
+**还要装 B 站方案一或 EN.HoshiMemo_CN_HD_Port 0.1.2？** 请先在英文原版上运行一次新版设置，看到「英文原件缓存完整」后再装第三方补丁。仅解压不会缓存。已装第三方补丁请看 [安装顺序与原件恢复](docs/steam.md#与第三方补丁共存)。可选的 **Memoria-Extra-Tools** 使用独立目录和存档，入口为该包里的 `Setup.cmd`。
+
+### 七作常规版
 
 1. 七作常规版下载 Favorite-HD-RFVP 主包。需要全解锁时再下载同版 Unlock 包。
 2. 将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏主目录。

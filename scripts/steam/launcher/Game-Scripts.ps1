@@ -1,6 +1,6 @@
 ﻿# Shared by the launcher and the optional unlock utility. Windows PowerShell 5.1.
 function Get-FavoriteGame {
-    param([string]$Root, [string]$Language='auto',[switch]$SteamMemoria)
+    param([string]$Root, [string]$Language='auto',[switch]$SteamMemoria,[switch]$KnownPort)
     $path=Join-Path $PSScriptRoot 'profiles'
     try {
         $items=@(Get-ChildItem -LiteralPath $path -File -Filter '*.json' -ErrorAction Stop)
@@ -12,7 +12,8 @@ function Get-FavoriteGame {
         }
     }catch{throw '[E301] profiles 中的作品配置缺失或格式错误。请重新解压完整补丁。'}
     $scripts = @(Get-ChildItem -LiteralPath $Root -File -Force | Where-Object {
-        $_.Extension -in '.hcb','.chb' -and !$_.Name.StartsWith('._') -and !($SteamMemoria -and $_.Name -eq 'Memoria.hcb')
+        $_.Extension -in '.hcb','.chb' -and !$_.Name.StartsWith('._') -and
+            !($SteamMemoria -and ($_.Name -eq 'Memoria.hcb' -or ($KnownPort -and $_.Name -eq 'scn.hcb')))
     } | Select-Object -ExpandProperty Name)
     $candidates = @(foreach($p in $profiles) {
         if($p.JP -in $scripts -or $p.CN -in $scripts) {

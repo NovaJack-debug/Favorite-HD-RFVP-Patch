@@ -28,14 +28,29 @@ internal static class Launcher
             // Steam expands %command% to its original game command. Only use
             // the path to locate the game. Never execute or relay its arguments.
             int index = setup ? 1 : 0;
-            if (args.Length > index && Path.IsPathRooted(args[index]))
+            string game = args.Length > index ? args[index] : null;
+            if (setup && String.IsNullOrWhiteSpace(game) &&
+                (!File.Exists(Path.Combine(root, "Hoshimemo_HD.hcb")) ||
+                 (!File.Exists(Path.Combine(root, "Memoria.exe")) &&
+                  !File.Exists(Path.Combine(root, "HoshiMemo_HD.exe")))))
             {
-                string exe = Path.GetFileName(args[index]);
+                using (var picker = new OpenFileDialog())
+                {
+                    picker.Title = "选择 Steam《星空的记忆》本篇目录中的 Memoria.exe 或 HoshiMemo_HD.exe";
+                    picker.Filter = "星空的记忆 Steam 本篇|Memoria.exe;HoshiMemo_HD.exe";
+                    picker.RestoreDirectory = true;
+                    if (picker.ShowDialog() != DialogResult.OK) return 0;
+                    game = picker.FileName;
+                }
+            }
+            if (!String.IsNullOrWhiteSpace(game) && (setup || Path.IsPathRooted(game)))
+            {
+                string exe = Path.GetFileName(game);
                 if ((!String.Equals(exe, "Memoria.exe", StringComparison.OrdinalIgnoreCase) &&
                      !String.Equals(exe, "HoshiMemo_HD.exe", StringComparison.OrdinalIgnoreCase)) ||
-                    !File.Exists(args[index]))
+                    !File.Exists(game))
                     throw new InvalidOperationException("[E214] 请确认 Steam 启动选项和本篇程序路径。");
-                directory = Path.GetDirectoryName(Path.GetFullPath(args[index]));
+                directory = Path.GetDirectoryName(Path.GetFullPath(game));
                 if (!File.Exists(Path.Combine(directory, "Hoshimemo_HD.hcb")))
                     throw new InvalidOperationException("[E214] 未找到 Steam 本篇 Hoshimemo_HD.hcb。");
             }

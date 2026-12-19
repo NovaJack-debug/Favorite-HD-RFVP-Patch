@@ -68,7 +68,7 @@ try{
     Write-Output 'Steam 715580 | SD import, EN, CN, mixed directory, E214/E215/E216 OK'
 }finally{
     # Remove only the private fixture files created above.
-    foreach($file in $hd,$sd,$pack,"$cache/Memoria.hcb","$cache/Steam-Launch-Options.txt","$root/Favorite-HD-Data/launch.log"){
+    foreach($file in $hd,$sd,$pack,"$cache/Memoria.hcb","$cache/Hoshimemo_HD.hcb","$cache/Steam-Launch-Options.txt","$root/Favorite-HD-Data/launch.log"){
         if([IO.File]::Exists($file)){[IO.File]::Delete($file)}
     }
     foreach($dir in $cache,"$root/Favorite-HD-Data",$root){

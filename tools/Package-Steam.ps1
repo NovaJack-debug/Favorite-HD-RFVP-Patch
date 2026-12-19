@@ -28,12 +28,17 @@ try{
     $launcher=Join-Path $app 'Favorite-HD.exe'
     & "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /codepage:65001 "/out:$launcher" (Join-Path $repo 'scripts\steam\launcher\Launcher.cs') (Join-Path $stage 'BuildInfo.cs')
     if($LASTEXITCODE -ne 0 -or (& "$app/Favorite-HD.exe" --version|Out-String).Trim() -ne $v){throw 'Steam launcher version mismatch'}
-    Copy-Item -LiteralPath "$src/launcher/Start.cmd" -Destination $app
+    Copy-Item -LiteralPath "$src/launcher/Start.cmd","$src/launcher/Steam-Setup.cmd" -Destination $app
     Copy-Item -LiteralPath "$src/launcher/Start-FVP.ps1","$src/launcher/Game-Scripts.ps1","$src/Steam-Memoria.ps1" -Destination $engine
+    $shared=@('Memoria-Compat.ps1','Memoria-Assets.ps1','Memoria-Assets.csv')
+    foreach($file in $shared){
+        Copy-Item -LiteralPath "$src/$file" -Destination $engine
+        Copy-Item -LiteralPath "$src/$file" -Destination $rt
+    }
     [IO.File]::WriteAllText("$app/Steam.md",[IO.File]::ReadAllText("$repo/docs/steam.md").Replace('](technical/','](Favorite-HD/docs/technical/'))
     $lines=Get-ChildItem $engine -File -Recurse | Sort-Object FullName | ForEach-Object {
         $name=[IO.Path]::GetRelativePath($engine,$_.FullName).Replace('\','/')
-        if($name -match '^(VERSION|features\.json|profiles/.+\.json|[^/]+\.(exe|ps1|cs|json|nvsg))$'){
+        if($name -match '^(VERSION|features\.json|Memoria-Assets\.csv|profiles/.+\.json|[^/]+\.(exe|ps1|cs|json|nvsg))$'){
             (Get-FileHash -LiteralPath $_.FullName).Hash+'  '+$name
         }
     }
@@ -55,9 +60,11 @@ try{
         $archive=[IO.Compression.ZipFile]::OpenRead($path)
         try{
             $names=@($archive.Entries|ForEach-Object {$_.FullName.Replace('\','/')})
+            $prefix=if($path -eq $steam){'Favorite-HD'}else{'Runtime'}
+            foreach($file in $shared){if($names -notcontains "$prefix/$file"){throw "Missing $file"}}
             if($names -match '(^|/)(Data|Favorite-HD-Data|save|font-cache)/|\.(hcb|chb|log|bak|pdb|png)$'){throw 'Private content in package'}
             if($path -eq $steam){
-                if($names -match '^Runtime/|\.bin$' -or $names -notcontains 'Favorite-HD/Steam-Memoria.ps1'){throw 'Invalid Steam package'}
+                if($names -match '^Runtime/|\.bin$' -or $names -notcontains 'Favorite-HD/Steam-Memoria.ps1' -or $names -notcontains 'Steam-Setup.cmd'){throw 'Invalid Steam package'}
             }elseif($names -match '^Favorite-HD/' -or @($names -match '\.bin$').Count -ne 1 -or $names -notcontains 'Runtime/Hoshimemo_HD.bin'){throw 'Invalid tools package'}
         }finally{$archive.Dispose()}
         $sums+=((Get-FileHash -LiteralPath $path).Hash+'  '+[IO.Path]::GetFileName($path))

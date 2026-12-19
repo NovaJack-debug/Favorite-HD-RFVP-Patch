@@ -60,11 +60,13 @@ function Assert-MemoriaChinese([string]$Path) {
     }
 }
 
-function Get-MemoriaSteam([string]$Root,[string]$Data,[string]$Patch,[string]$Import,[string]$Mode,[bool]$DryRun,[bool]$Setup){
+function Get-MemoriaSteam([string]$Root,[string]$Data,[string]$Patch,[string]$Import,[string]$Mode,[bool]$DryRun,[bool]$Setup,[string]$Backup,[bool]$Window){
     $hd=Join-Path $Root 'Hoshimemo_HD.hcb'
     if(![IO.File]::Exists($hd)){return}
-    if((Get-FileHash -LiteralPath $hd -Algorithm SHA256).Hash -ne '9F25D1D2CE06337B08ED3F524A93DDCE61CAD47C59A38723A762071AEE3F872A'){
-        if([IO.File]::Exists((Join-Path $Root 'Memoria.exe')) -or $Setup -or $Import){
+    $hash=(Get-FileHash -LiteralPath $hd -Algorithm SHA256).Hash
+    $local=Join-Path $Data 'Steam-715580'
+    if($hash -notin $memoriaStock,$memoriaAlternative){
+        if([IO.File]::Exists((Join-Path $Root 'Memoria.exe')) -or $Setup -or $Import -or $Backup -or [IO.Directory]::Exists($local)){
             throw '[E214] 未识别的 Steam HD 脚本。当前支持本篇 Build 18442840，请检查版本和其他脚本补丁。'
         }
         return
@@ -72,8 +74,14 @@ function Get-MemoriaSteam([string]$Root,[string]$Data,[string]$Patch,[string]$Im
     $extra=@(Get-ChildItem -LiteralPath $Root -File -Force | Where-Object {
         $_.Extension -in '.hcb','.chb' -and $_.Name -notin 'Hoshimemo_HD.hcb','Memoria.hcb' -and !$_.Name.StartsWith('._')
     })
-    if($extra.Count){throw '[E104] Steam 目录有其他补丁脚本，请将额外的 HCB、CHB 备份到子目录。'}
-    $local=Join-Path $Data 'Steam-715580'
+    foreach($file in $extra){
+        if($file.Name -ne 'scn.hcb' -or !(Test-MemoriaPort $file.FullName)){
+            throw "[E104] 无法识别额外脚本 $($file.Name)。请备份到子目录。仅兼容 HD Port 0.1.2 的标准版和可选回跳版 scn.hcb。"
+        }
+    }
+    $promptMode=if($Window -and $Setup){'Window'}else{'None'}
+    $base=Resolve-MemoriaBase -Game $Root -Cache $local -Hash $hash -Backup $Backup -DryRun:$DryRun -Prompt $promptMode
+    if($base.Note){Write-LaunchLog $base.Note}
     $cn=Join-Path $local 'Memoria.hcb'
     $old=Join-Path $Root 'Memoria.hcb'
     $lang=Join-Path $local 'language.txt'
@@ -105,12 +113,16 @@ function Get-MemoriaSteam([string]$Root,[string]$Data,[string]$Patch,[string]$Im
     if(!$docs -and !$DryRun -and !$Setup){throw '[E401] 找不到 Windows 文档目录，无法定位 Steam 云存档。'}
     $save=if($docs){Join-Path $docs 'FAVORITE/Hoshizora no Memoria/save/RFVP-HD'}
     $sd=[IO.File]::Exists((Join-Path $Root 'graph.bin')) -and [IO.File]::Exists($old)
-    return [pscustomobject]@{Chinese=$cn;English=$english;Preference=$lang;Save=$save;Command=$cmd;SD=$sd}
+    return [pscustomobject]@{Chinese=$cn;English=$english;Preference=$lang;Save=$save;Command=$cmd;SD=$sd;Base=$base}
 }
 
 function Show-MemoriaSetup($SteamInfo,[bool]$Window){
     $status=if($SteamInfo.Chinese){'已导入官中。Alt+L 可切换后续文本。'}else{'当前仅英文。可导入自己的简中 Memoria.hcb。'}
     if($SteamInfo.SD){$status+=' 请将 Steam 游戏语言切换为英语，等待下载完成。'}
+    elseif($SteamInfo.Base.Assets.Keys.Count -eq 270){
+        $status+=[Environment]::NewLine+'英文原件缓存完整（英文脚本、269 项界面和 1 项 CG 资源）。'
+    }
+    if($SteamInfo.Base.Note){$status+=[Environment]::NewLine+$SteamInfo.Base.Note}
     $note=$status+[Environment]::NewLine+'Steam 游戏属性 → 启动选项'+[Environment]::NewLine+$SteamInfo.Command
     if(!$Window){Write-Output $note;return}
     Add-Type -AssemblyName System.Windows.Forms

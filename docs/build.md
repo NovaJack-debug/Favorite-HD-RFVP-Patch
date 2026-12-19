@@ -33,6 +33,19 @@ VM 回归测试通过内存后端收集音频命令，无需 Windows 输出设�
 
 PatchPath 指向解压出的 Favorite-HD 子目录。测试覆盖脚本缺失、空文件、表边界、语言冲突、仅日文和仅汉化。另在完整游戏副本运行 Start.cmd --check 检查资源索引和目录权限。不要上传游戏资源、存档、日志或本地测试路径。
 
+## Steam 独立包（仅 main）
+
+先验证七作发行包，再在同一输出目录追加 Steam 官中包和独立补全工具。若已运行带 `-Test` 的 Build-HD，主包验证已经完成。
+
+    .\tools\Package-Steam.ps1 -Output $outputDir
+
+使用本机英文原件、简中脚本和两份解压后的第三方补丁做离线检查。`$steamPatch` 指向单独解压的 Steam 包内的 Favorite-HD 文件夹。两个测试只准备脚本和检查缓存，不启动播放器。
+
+    .\tests\Test-Steam.ps1 -Game $english -ChineseScript $chinese -PatchPath $steamPatch
+    .\tests\Test-SteamCompat.ps1 -Game $english -ChineseScript $chinese -A $schemeOne -B $hdPort012 -PatchPath $steamPatch
+
+第二项检查覆盖先后安装、两版 scn.hcb、英文原件恢复、资源校验和未知脚本拦截。A 指向方案一的 Hoshimemo_HD.hcb 所在目录，B 指向 HD Port 0.1.2 标准版 scn.hcb 所在目录，并保留可选回跳子目录。
+
 ## 发布
 
-只有 main 维护发行说明和解锁包。先核对 CHANGELOG、VERSION 和七作冒烟测试。发布工作流仅由维护者在 main 手动触发，要求已有与 VERSION 同名且指向该提交的标签，生成草稿供审核。核对两份 ZIP、哈希、来源与兼容说明后再正式发布。
+只有 main 维护发行说明和解锁包。先核对 CHANGELOG、VERSION 和七作冒烟测试，同步六个分支的共用文件。发布工作流仅由维护者在 main 手动触发，要求已有与 VERSION 同名且指向该提交的标签，生成草稿供审核。核对七作主包、通关包、Steam 官中包、独立补全工具四份 ZIP 和 SHA256 校验表，确认附件不含游戏资源、私人配置和存档后再正式发布。

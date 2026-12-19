@@ -133,8 +133,14 @@ pub fn desktop_vfs(
     let dir = crate::host_api::std_fs::StdDir::new(app_base_path().get_path().clone());
     let mut vfs = crate::subsystem::resources::vfs::Vfs::from_dir(nls, std::sync::Arc::new(dir))?;
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    if let Some(pack) = env::var_os("FAVORITE_MEMORIA_OVERLAY") {
-        memoria_extra::mount(&mut vfs, Path::new(&pack), app_base_path().get_path())?;
+    if env::var_os("FAVORITE_HD_STEAM_SAVE").is_some() {
+        let pack = env::var_os("FAVORITE_MEMORIA_OVERLAY");
+        if pack.is_some() || env::var_os("FAVORITE_MEMORIA_KEYS").is_some() {
+            memoria_extra::mount_files(&mut vfs, app_base_path().get_path(), pack.is_some())?;
+        }
+        if let Some(pack) = pack {
+            memoria_extra::mount(&mut vfs, Path::new(&pack))?;
+        }
     }
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
     if env::var_os("FAVORITE_HD_FINALE").is_some() {

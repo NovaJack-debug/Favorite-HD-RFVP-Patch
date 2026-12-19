@@ -1,5 +1,28 @@
 # 更新日志
 
+## 1.12 更新
+
+### Steam《星空的记忆》本篇
+
+本次重点改进 Steam 本篇的安装和第三方补丁兼容性，适用于 Windows x64、App 715580、Build 18442840。七作常规版用户可以继续使用原存档和回跳历史。
+
+1. 玩官中只需下载 `Favorite-HD-Memoria-Steam-1.12-Windows-x64.zip`。备份 Steam 简中版 `Memoria.hcb`，切换到英语并等高清资源下载完成。
+2. 解压后双击 **Steam-Setup.cmd**。补丁装在独立目录时，按提示选择游戏程序。需要命令行时，打开含 `Favorite-HD.exe` 的文件夹，在地址栏输入 `cmd` 并回车，再在命令提示符中运行 `Favorite-HD.exe --steam-setup`。
+3. 将设置窗口生成的整行命令粘贴到 Steam 启动选项，保留 `%command%`。详见[安装、共存与原件恢复说明](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/blob/1.12/docs/steam.md)。
+
+### 第三方补丁兼容
+
+- **准备后装第三方补丁**　先在英文原版上完成一次设置。看到「英文原件缓存完整」后再安装。缓存含英文脚本、269 项界面及 1 项 CG 资源，约 55 MiB。
+- **已装 B 站方案一**　普通包需要英文原版 `Hoshimemo_HD.hcb`。如遇 E217，可在设置时选择备份，或备份第三方改动后用 Steam 验证英文文件并重新设置。只恢复脚本仍可能缺少界面和一项 CG 资源。
+- **已装 EN.HoshiMemo_CN_HD_Port 0.1.2**　可以保留标准版或可选回跳版 `scn.hcb`，RFVP 使用自己的脚本适配和回跳功能。缺少原版界面缓存时，部分布局和语言切换可能不完整。
+- 独立补全工具能识别已安装的方案一脚本。缺少英文原件时可先使用中文，恢复原件后支持 Alt+L。仍需自备简中脚本和对应资源。
+
+### 其他下载与升级
+
+- 七作常规版使用 `Favorite-HD-RFVP-1.12-Windows-x64.zip`，可选通关包为 `Favorite-HD-Unlock-7-1.12.zip`。
+- 可选的 `Favorite-HD-Memoria-Extra-Tools-1.12.zip` 请单独解压，双击 `Setup.cmd`，按[工具说明](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/blob/1.12/scripts/steam/extra/使用说明.md)导入本机资源。本次发行不附游戏资源。
+- 升级前退出播放器，备份并保留 `Favorite-HD-Data` 或独立工具的 `Data`。普通官中和独立工具使用不同的存档目录。下载校验见 `SHA256-1.12.txt`。
+
 ## 1.11 更新
 
 ### 下载选择

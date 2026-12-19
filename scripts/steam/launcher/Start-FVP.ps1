@@ -6,6 +6,7 @@
     [switch]$CheckOnly,
     [switch]$SteamSetup,
     [string]$ImportSteamCN,
+    [string]$ImportSteamHD,
     [switch]$Gui
 )
 $ErrorActionPreference='Stop'
@@ -39,7 +40,7 @@ try {
     $data=Join-Path $folder 'Favorite-HD-Data'
     # In a standalone Steam installation keep the imported script and launch
     # preferences next to the launcher. Do not copy them into the game depot.
-    if([IO.File]::Exists((Join-Path $folder 'Memoria.exe')) -and [IO.File]::Exists((Join-Path $folder 'Hoshimemo_HD.hcb'))){
+    if(([IO.File]::Exists((Join-Path $folder 'Memoria.exe')) -or [IO.File]::Exists((Join-Path $folder 'HoshiMemo_HD.exe'))) -and [IO.File]::Exists((Join-Path $folder 'Hoshimemo_HD.hcb'))){
         $data=Join-Path (Split-Path $PSScriptRoot -Parent) 'Favorite-HD-Data'
     }
     if(!$PrepareOnly){
@@ -61,7 +62,8 @@ try {
     $stage='E100';$hint='无法检查游戏目录，请确认安装位置和读取权限。'
     $steamInfo=$null
     if($features.branch -eq 'main' -and [IO.File]::Exists((Join-Path $folder 'Hoshimemo_HD.hcb'))){
-        Test-FavoriteFiles $PSScriptRoot @('Steam-Memoria.ps1')
+        Test-FavoriteFiles $PSScriptRoot @('Steam-Memoria.ps1','Memoria-Compat.ps1','Memoria-Assets.ps1','Memoria-Assets.csv')
+        . (Join-Path $PSScriptRoot 'Memoria-Compat.ps1')
         . (Join-Path $PSScriptRoot 'Steam-Memoria.ps1')
         if($SteamSetup -and $Gui -and !$ImportSteamCN -and
            ![IO.File]::Exists((Join-Path $folder 'Memoria.hcb')) -and
@@ -74,7 +76,7 @@ try {
                 if($picker.ShowDialog() -eq 'OK'){$ImportSteamCN=$picker.FileName}
             }finally{$picker.Dispose()}
         }
-        $steamInfo=Get-MemoriaSteam $folder $data $PSScriptRoot $ImportSteamCN $Encoding ([bool]$PrepareOnly) ([bool]$SteamSetup)
+        $steamInfo=Get-MemoriaSteam $folder $data $PSScriptRoot $ImportSteamCN $Encoding ([bool]$PrepareOnly) ([bool]$SteamSetup) $ImportSteamHD ([bool]$Gui)
     }
     if($steamInfo){
         if($OriginalProgress){throw '[E402] Steam 存档与日版不同，不能直接导入原版进度。'}
@@ -83,14 +85,14 @@ try {
             return
         }
         if($steamInfo.SD){throw '[E216] 已识别 Steam 简中资源，请先导入官中并切换至英语获取高清资源。'}
-        $selected=Get-FavoriteGame $folder 'sjis' -SteamMemoria
+        $selected=Get-FavoriteGame $folder 'sjis' -SteamMemoria -KnownPort:$steamInfo.Base.Port
         $selected.First=1613
         $selected.Menu=[pscustomobject]@{Exit=228021;Current=553489;List=566612}
         $Encoding='sjis'
         $display=if($steamInfo.English){'English'}else{'简体中文'}
         Write-LaunchLog "Steam 715580 | $display | 存档 $($steamInfo.Save)"
     }else{
-        if($SteamSetup -or $ImportSteamCN){throw '[E214] 请选择 Steam 版星空的记忆本篇目录。'}
+        if($SteamSetup -or $ImportSteamCN -or $ImportSteamHD){throw '[E214] 请选择 Steam 版星空的记忆本篇目录。'}
         $selected=Get-FavoriteGame $folder $Encoding
     }
     $id=$selected.Id
@@ -120,7 +122,8 @@ try {
     $stage='E301';$hint='请检查补丁文件是否完整并可读取。'
     Test-FavoriteFiles $PSScriptRoot $files
     $stage='E206';$hint="无法读取 $scriptName，请检查读取权限及文件占用。"
-    $bytes=[IO.File]::ReadAllBytes((Join-Path $folder $scriptName))
+    $scriptPath=if($steamInfo){$steamInfo.Base.HD}else{Join-Path $folder $scriptName}
+    $bytes=[IO.File]::ReadAllBytes($scriptPath)
     $layout=Read-FavoriteLayout $bytes $selected $scriptName
     if($steamInfo){Repair-MemoriaScript $bytes}
     Write-LaunchLog "脚本长度=$($bytes.Length) 调用表=$($layout.Table) 追加数据=$($bytes.Length-$layout.End)"
@@ -154,7 +157,7 @@ try {
         Test-FavoriteAssets $folder $selected.Packs
         if($steamInfo){
             if(!$CheckOnly){Test-FavoriteDirectory (Join-Path $steamInfo.Save 'save')}
-            if($CheckOnly){Write-Output "Steam 715580 | $display | $($steamInfo.Command) | $($steamInfo.Save)"}
+            if($CheckOnly){Write-Output "Steam 715580 | $display | $($steamInfo.Command) | $($steamInfo.Save) $($steamInfo.Base.Note)"}
         }
         Test-FavoriteDirectory $data
         if(!$steamInfo){Test-FavoriteDirectory "$data/save"}
@@ -186,10 +189,11 @@ try {
     $start.RedirectStandardInput=$true
     $start.Arguments='--project-dir "'+$folder+'" --nls '+$Encoding+' --system-font --text-hidpi true'
     $start.EnvironmentVariables['FAVORITE_HD_DIRECT']='1'
-    foreach($key in 'FAVORITE_HD_MEMORIA_CN','FAVORITE_HD_LANGUAGE_FILE','FAVORITE_HD_ENGLISH','FAVORITE_HD_STEAM_SAVE'){
+    foreach($key in 'FAVORITE_HD_MEMORIA_CN','FAVORITE_HD_LANGUAGE_FILE','FAVORITE_HD_ENGLISH','FAVORITE_HD_STEAM_SAVE','FAVORITE_MEMORIA_EN','FAVORITE_MEMORIA_OVERLAY','FAVORITE_MEMORIA_INDEX','FAVORITE_MEMORIA_BASE','FAVORITE_MEMORIA_KEYS'){
         $start.EnvironmentVariables.Remove($key)
     }
     if($steamInfo){
+        Set-MemoriaAssets $start $steamInfo.Base
         $start.EnvironmentVariables['FAVORITE_HD_STEAM_SAVE']=$steamInfo.Save
         if($steamInfo.Chinese){
             $start.EnvironmentVariables['FAVORITE_HD_MEMORIA_CN']=$steamInfo.Chinese

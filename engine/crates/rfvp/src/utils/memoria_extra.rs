@@ -9,23 +9,34 @@ use std::{collections::{HashMap,HashSet},path::Path,fs,sync::Arc,env,io::Read};
 struct LocalNames {
     dir: StdDir,
     aliases: HashMap<String,String>,
+    originals: Option<(StdDir, HashSet<String>)>,
 }
 impl LocalNames {
-    fn resolve<'a>(&'a self,p:&'a str)->&'a str {
-        self.aliases.get(&p.to_ascii_lowercase()).map_or(p, String::as_str)
+    fn resolve<'a>(&'a self, p: &'a str) -> (&'a StdDir, &'a str) {
+        let key = p.to_ascii_lowercase();
+        if let Some((cache, keys)) = &self.originals {
+            if let Some(name) = keys.get(&key) {
+                return (cache, name);
+            }
+        }
+        (&self.dir, self.aliases.get(&key).map_or(p, String::as_str))
     }
 }
 impl RfvpStorage for LocalNames {
     fn list(&self,p:&str)->RfvpResult<Vec<String>> {
-        let mut list=self.dir.list(p)?;
+        let mut list=self.dir.list(p).unwrap_or_default();
         if p.eq_ignore_ascii_case("graph_bs") {
             list.extend(self.aliases.keys().filter_map(|s|s.strip_prefix("graph_bs/").map(String::from)));
         }
+        if let Some((_, keys)) = &self.originals {
+            let prefix = format!("{}/", p.to_ascii_lowercase());
+            list.extend(keys.iter().filter_map(|s|s.strip_prefix(&prefix).map(String::from)));
+        }
         Ok(list)
     }
-    fn read(&self,p:&str)->RfvpResult<Vec<u8>> { self.dir.read(self.resolve(p)) }
-    fn exists(&self,p:&str)->bool { self.dir.exists(self.resolve(p)) }
-    fn open(&self,p:&str)->RfvpResult<Box<dyn RfvpFile+Send>> { self.dir.open(self.resolve(p)) }
+    fn read(&self,p:&str)->RfvpResult<Vec<u8>> { let (dir,path)=self.resolve(p); dir.read(path) }
+    fn exists(&self,p:&str)->bool { let (dir,path)=self.resolve(p); dir.exists(path) }
+    fn open(&self,p:&str)->RfvpResult<Box<dyn RfvpFile+Send>> { let (dir,path)=self.resolve(p); dir.open(path) }
     fn write(&self,_:&str,_:&[u8])->RfvpResult<()> { Err(RfvpError::Unsupported) }
     fn remove(&self,_:&str)->RfvpResult<()> { Err(RfvpError::Unsupported) }
 }
@@ -58,12 +69,30 @@ fn mount_album(vfs: &mut Vfs, pack: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn mount(vfs:&mut Vfs, pack:&Path, root:&Path)->Result<()> {
-    let list=env::var_os("FAVORITE_MEMORIA_INDEX").context("missing Memoria manifest")?;
-    let cn=env::var_os("FAVORITE_HD_MEMORIA_CN").context("missing Steam CN UI source")?;
+// The launcher passes only verified originals. Keep them lazy, below the
+// explicit album aliases and above the third-party loose files and packs.
+fn original_keys(names: &str) -> Result<HashSet<String>> {
+    let mut keys = HashSet::new();
+    for name in names.split(',') {
+        let key = name.to_ascii_lowercase();
+        let ui = key.strip_prefix("graph/").is_some_and(|s| {
+            !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        });
+        ensure!(ui || key == "graph/x禁止" || key == "graph_vis/komomo_e02c", "invalid original asset key");
+        keys.insert(key);
+    }
+    Ok(keys)
+}
+
+pub(super) fn mount_files(vfs: &mut Vfs, root: &Path, extra: bool) -> Result<()> {
     let dir=StdDir::new(root);
     let mut aliases=HashMap::new();
-    for filename in dir.list("graph_bs").map_err(|_|anyhow::anyhow!("missing graph_bs"))? {
+    let portraits = if extra {
+        dir.list("graph_bs").map_err(|_|anyhow::anyhow!("missing graph_bs"))?
+    } else {
+        Vec::new()
+    };
+    for filename in portraits {
         let (bytes,_,failed)=encoding_rs::SHIFT_JIS.encode(&filename);
         if failed { continue; }
         let alt=encoding_rs::GBK.decode(&bytes).0;
@@ -72,7 +101,19 @@ pub(super) fn mount(vfs:&mut Vfs, pack:&Path, root:&Path)->Result<()> {
             ensure!(aliases.insert(key,format!("graph_bs/{filename}")).is_none(),"ambiguous portrait alias");
         }
     }
-    vfs.set_loose_dir(Some(Arc::new(LocalNames{dir,aliases})));
+    let originals = if let Ok(names) = env::var("FAVORITE_MEMORIA_KEYS") {
+        let cache = env::var_os("FAVORITE_MEMORIA_BASE").context("missing Memoria cache")?;
+        Some((StdDir::new(cache), original_keys(&names)?))
+    } else {
+        None
+    };
+    vfs.set_loose_dir(Some(Arc::new(LocalNames{dir,aliases,originals})));
+    Ok(())
+}
+
+pub(super) fn mount(vfs:&mut Vfs, pack:&Path)->Result<()> {
+    let list=env::var_os("FAVORITE_MEMORIA_INDEX").context("missing Memoria manifest")?;
+    let cn=env::var_os("FAVORITE_HD_MEMORIA_CN").context("missing Steam CN UI source")?;
     let file=HostPackFile::new(StdFile(fs::File::open(pack)?))
         .map_err(|_|anyhow::anyhow!("cannot open local overlay"))?;
     vfs.add_pack_source("memoria_local",Arc::new(file))?;
@@ -92,6 +133,68 @@ pub(super) fn mount(vfs:&mut Vfs, pack:&Path, root:&Path)->Result<()> {
     ensure!(seen.len()==244,"incomplete overlay manifest");
     mount_album(vfs, pack)?;
     crate::script::parser::steam_memoria::install_extra_ui(Path::new(&cn))?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn original_asset_priority() -> Result<()> {
+    let temp = env::temp_dir().join(format!("rfvp-memoria-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()));
+    fs::create_dir(&temp)?;
+    let game = temp.join("game");
+    let cache = temp.join("cache");
+    fs::create_dir_all(game.join("graph"))?;
+    fs::create_dir_all(cache.join("graph"))?;
+    fs::create_dir_all(cache.join("graph_vis"))?;
+    fs::write(game.join("graph/opt_parts"), b"third party")?;
+    fs::write(game.join("graph/other"), b"untouched")?;
+    fs::write(cache.join("graph/opt_parts"), b"original")?;
+    fs::write(cache.join("graph/other"), b"unverified")?;
+    fs::write(cache.join("graph_vis/komomo_e02c"), b"missing entry")?;
+    let mut vfs = Vfs::default();
+    vfs.set_loose_dir(Some(Arc::new(LocalNames {
+        dir: StdDir::new(game),
+        aliases: HashMap::new(),
+        originals: Some((StdDir::new(cache), original_keys("graph/opt_parts,graph_vis/KOMOMO_e02c")?)),
+    })));
+    assert_eq!(vfs.read_file(r"GRAPH\OPT_PARTS")?, b"original");
+    assert_eq!(vfs.read_file("graph/other")?, b"untouched");
+    assert_eq!(vfs.read_file("graph_vis/KOMOMO_e02c")?, b"missing entry");
+    fs::remove_dir_all(temp)?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn original_asset_filter() {
+    assert_eq!(original_keys("graph/opt_parts,graph/x禁止,graph_vis/KOMOMO_e02c").unwrap().len(), 3);
+    for path in ["graph/", "graph/../x", "graph/dir/x", "graph_vis/other", "voice/a", "C:/graph/x"] {
+        assert!(original_keys(path).is_err());
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires an isolated patched Steam directory and the verified original cache"]
+fn original_cache_check() -> Result<()> {
+    use crate::script::parser::Nls;
+    let root = env::var("TEST_STEAM_ROOT")?;
+    let cache = env::var("FAVORITE_MEMORIA_BASE")?;
+    let keys = original_keys(&env::var("FAVORITE_MEMORIA_KEYS")?)?;
+    assert_eq!(keys.len(), 270);
+    super::set_base_path(&root);
+    let vfs = super::desktop_vfs(Nls::ShiftJIS)?;
+    let mut replaced = 0;
+    for key in &keys {
+        let bytes = vfs.read_file(&key.to_ascii_uppercase().replace('/', "\\"))?;
+        ensure!(bytes == fs::read(Path::new(&cache).join(key))?, "cache mismatch {key}");
+        if key.starts_with("graph/") && bytes != fs::read(Path::new(&root).join(key))? {
+            replaced += 1;
+        }
+    }
+    assert!(replaced > 0);
+    eprintln!("verified {} cached resources, {replaced} changed UI files", keys.len());
     Ok(())
 }
 
