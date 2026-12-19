@@ -26,6 +26,31 @@ use crate::subsystem::resources::{
     prim::{Prim, PrimManager, PrimType},
 };
 
+// The HD options script gives a progress fill an explicit height and a
+// variable width. At zero there is nothing to draw. Other sprite types
+// still use zero as the default for the texture's natural width.
+fn sprite_rect_width(path: &str, width: i16, height: i16, natural: f32) -> f32 {
+    if width > 0 { return width as f32; }
+    if width == 0 && height > 0 && path.rsplit(['/', '\\']).next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("opt_parts"))
+    {
+        return 0.0;
+    }
+    natural
+}
+
+#[cfg(test)]
+#[test]
+fn options_empty_slider_does_not_expand_to_atlas_width() {
+    for path in ["graph/opt_parts", "GRAPH\\OPT_PARTS"] {
+        for width in [0, 1, 163, 325] {
+            assert_eq!(sprite_rect_width(path, width, 15, 1500.0), width as f32);
+        }
+        assert_eq!(sprite_rect_width(path, 0, 0, 1500.0), 1500.0);
+    }
+    assert_eq!(sprite_rect_width("graph/other", 0, 15, 1500.0), 1500.0);
+}
+
 #[derive(Clone, Copy, Debug)]
 enum DrawTextureKey {
     Graph(u16),
@@ -712,11 +737,9 @@ impl GpuPrimRenderer {
 
                                 let (mut w, mut h, mut u, mut v, mut clip_x, mut clip_y) =
                                     if use_rect {
-                                        let mut w = draw_prim.get_w() as f32;
+                                        let w = sprite_rect_width(g.get_texture_path(), draw_prim.get_w(),
+                                            draw_prim.get_h(), g.get_width() as f32);
                                         let mut h = draw_prim.get_h() as f32;
-                                        if w <= 0.0 {
-                                            w = g.get_width() as f32;
-                                        }
                                         if h <= 0.0 {
                                             h = g.get_height() as f32;
                                         }
@@ -774,6 +797,15 @@ impl GpuPrimRenderer {
                                     pivot_x, pivot_y, v3d_x, v3d_y, v3d_z,
                                 );
 
+                                // Keep the HD script's coordinate system for legacy 4:3 art.
+                                // Fit the whole 1600x1200 texture within 3840x2160.
+                                let model = if (tw,th)==(1600,1200)
+                                    && g.get_texture_path().get(..11).is_some_and(|s| s.eq_ignore_ascii_case("graph_vis1/"))
+                                    && std::env::var_os("FAVORITE_MEMORIA_OVERLAY").is_some()
+                                {
+                                    model * Mat4::from_translation(vec3(480.0,0.0,0.0))
+                                        * Mat4::from_scale(vec3(1.8,1.8,1.0))
+                                } else { model };
                                 self.emit_sprite_vertices(
                                     self.portrait_view.model(g.get_texture_path(), model),
                                     w,

@@ -79,7 +79,39 @@ impl TryFrom<u16> for TextureType {
     }
 }
 
+#[cfg(all(windows, feature = "gpu-render", not(feature = "no_std"), not(feature = "old_school")))]
+#[path = "steam_ui.rs"]
+pub(crate) mod steam_ui;
+
 const HZC1_SIGNATURE: [u8; 4] = [b'h', b'z', b'c', b'1'];
+
+// Two broken streams in Steam Build 18442840. Never relax validation for
+// other assets. Correct verified compressed bytes before checking the checksum.
+#[cfg(all(windows, feature = "gpu-render",feature = "zlib-flate2",not(feature = "no_std")))]
+fn steam_background(file: &[u8], stream: &[u8], pixels: &mut [u8]) -> Result<bool> {
+    let stride = 2040 * 3;
+    if pixels.len() != stride * 1560 || !matches!(file.len(), 3018251 | 2484908)
+        || std::env::var_os("FAVORITE_HD_STEAM_SAVE").is_none() {
+        return Ok(false);
+    }
+    let fingerprint = file.iter().fold(2166136261u32, |h, &v| (h ^ v as u32).wrapping_mul(16777619));
+    let fixes: &[(usize,u8,u8)] = match (file.len(), fingerprint) {
+        (3018251, 0x6c9eda87) => &[(2527068,79,111)],
+        (2484908, 0x90fe8d7f) => &[(269756,103,99),(273244,149,145)],
+        _ => return Ok(false),
+    };
+    if file.get(44..) != Some(stream) { return Ok(false); }
+    let mut fixed=stream.to_vec();
+    for &(offset,original,repaired) in fixes {
+        if fixed[offset-44]!=original { return Ok(false); }
+        fixed[offset-44]=repaired;
+    }
+    let mut decoder = flate2::read::ZlibDecoder::new(&fixed[..]);
+    decoder.read_exact(pixels)?;
+    if decoder.read(&mut [0])? != 0 { bail!("unexpected Steam background length") }
+    log::info!("Steam background restored and checked in memory");
+    Ok(true)
+}
 const NVSG_SIGNATURE: [u8; 4] = [b'N', b'V', b'S', b'G'];
 
 #[derive(Debug, Clone, Default)]
@@ -306,7 +338,13 @@ impl NvsgTexture {
             #[cfg(not(all(target_os = "windows", feature = "gpu-render")))]
             let decoded = false;
             if !decoded {
+                #[cfg(all(windows, feature = "gpu-render"))]
+                let repaired = steam_background(buff, data_buff, &mut out_buff)?;
+                #[cfg(not(all(windows, feature = "gpu-render")))]
+                let repaired = false;
+                if !repaired {
                 ZlibDecoder::new(data_buff).read_exact(&mut out_buff)?;
+                }
             }
             out_buff
         };
@@ -356,6 +394,10 @@ impl NvsgTexture {
 
         // A complete single frame can take ownership without another image-sized copy.
         if self.entry_count == 1 && frame_len == out_buff.len() as u64 {
+            #[cfg(all(windows, feature = "gpu-render", not(feature = "no_std"), not(feature = "old_school")))]
+            if self.typ == TextureType::Single32Bit {
+                steam_ui::localize(&self.name, self.width, self.height, &mut out_buff);
+            }
             self.slices.push(out_buff);
             return Ok(());
         }

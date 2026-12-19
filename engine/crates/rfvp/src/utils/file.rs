@@ -122,12 +122,20 @@ pub fn app_base_path() -> PathBuilder {
 }
 
 /// The game's files on a desktop: the packs and loose files in [`app_base_path`].
+#[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
+#[path = "memoria_extra.rs"]
+mod memoria_extra;
+
 #[cfg(not(any(target_os = "uefi", target_arch = "wasm32")))]
 pub fn desktop_vfs(
     nls: crate::script::parser::Nls,
 ) -> anyhow::Result<crate::subsystem::resources::vfs::Vfs> {
     let dir = crate::host_api::std_fs::StdDir::new(app_base_path().get_path().clone());
     let mut vfs = crate::subsystem::resources::vfs::Vfs::from_dir(nls, std::sync::Arc::new(dir))?;
+    #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
+    if let Some(pack) = env::var_os("FAVORITE_MEMORIA_OVERLAY") {
+        memoria_extra::mount(&mut vfs, Path::new(&pack), app_base_path().get_path())?;
+    }
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
     if env::var_os("FAVORITE_HD_FINALE").is_some() {
         let counts = vfs.finale_portraits(env::var_os("FAVORITE_HD_PORTRAITS").map(PathBuf::from))?;
@@ -141,6 +149,11 @@ pub fn desktop_vfs(
 
 #[cfg(not(any(target_os = "uefi", target_arch = "wasm32")))]
 pub fn desktop_save_root() -> PathBuf {
+    if env::var_os("FAVORITE_MEMORIA_OVERLAY").is_some() {
+        if let Some(root) = env::var_os("FAVORITE_HD_STEAM_SAVE").map(PathBuf::from).filter(|p|p.is_absolute()) {
+            return root;
+        }
+    }
     let root = app_base_path().get_path().clone();
     if env::var_os("FAVORITE_HD_DIRECT").is_some() {
         root.join("Favorite-HD-Data")
@@ -151,8 +164,14 @@ pub fn desktop_save_root() -> PathBuf {
 
 #[cfg(not(any(target_os = "uefi", target_arch = "wasm32")))]
 pub fn desktop_storage() -> std::sync::Arc<dyn crate::host_api::RfvpStorage> {
+    // Steam Auto-Cloud watches *.bin recursively. Keep local rewind history,
+    // fonts and diagnostics outside its quota.
+    let root = env::var_os("FAVORITE_HD_STEAM_SAVE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute() && env::var_os("FAVORITE_HD_DIRECT").is_some())
+        .unwrap_or_else(desktop_save_root);
     std::sync::Arc::new(crate::host_api::std_fs::StdDir::new(
-        desktop_save_root(),
+        root,
     ))
 }
 

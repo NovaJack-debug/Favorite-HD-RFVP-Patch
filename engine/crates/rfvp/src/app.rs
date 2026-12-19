@@ -487,6 +487,15 @@ impl App {
                                 #[link(name="user32")]
                                 extern "system" { fn GetKeyState(key:i32)->i16; }
                                 if unsafe { GetKeyState(0x12) } < 0 {
+                                    #[cfg(all(not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
+                                    if matches!(event.physical_key,PhysicalKey::Code(KeyCode::KeyL)) {
+                                        if let Some(label) = crate::script::parser::steam_memoria::toggle() {
+                                            crate::subsystem::resources::texture::steam_ui::refresh(&mut gd_write(&self.game_data));
+                                            self.window().request_redraw();
+                                            self.window().set_title(&format!("{}  ·  {}",self.title,label));
+                                            return;
+                                        }
+                                    }
                                     let (p,m)=crate::subsystem::resources::text_manager::reading();
                                     let change=match event.physical_key {
                                         PhysicalKey::Code(KeyCode::ArrowUp)=>Some(((p+5).min(150),m)),

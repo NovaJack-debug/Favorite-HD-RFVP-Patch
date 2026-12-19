@@ -10,6 +10,10 @@ static GAME: OnceLock<Hd> = OnceLock::new();
 pub(crate) fn game() -> Option<&'static Hd> { GAME.get() }
 pub(crate) fn detect(parser: &Parser) -> bool {
     for (rows, commit, capture, first, click, selected, skip) in [
+        // Steam 715580 (English HD bytecode, both display languages).
+        ([314921,315332],316551,[317126,317351],522831,523624,978,119),
+        // Separately selected local GBK script (16b5d4f7).
+        ([324917,325318],326188,[326763,326988],525776,526569,976,119),
         ([0x5c3f7,0x5c588],0x5c930,[0x5cb76,0x5cc52],0x9f6c8,0x9f9e1,0x4d3,125),
         ([0x728ad,0x72a3e],0x72de6,[0x7302c,0x73108],0xbd8bf,0xbdbd8,0x517,125),
         ([0x4f531,0x4f6c2],0x4fa28,[0x4fc67,0x4fd48],0x805cc,0x808e5,976,119),

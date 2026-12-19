@@ -6,11 +6,13 @@ FAVORITE 七款 HD 作品的 Windows x64 补丁。支持文字、立绘和 CG �
 
 ## 下载与安装
 
+**Steam《星空的记忆》本篇** 请单独下载 Memoria-Steam 包，按 [Steam 官中安装说明](docs/steam.md) 导入自己的简中脚本，使用英文 HD 资源。无需七作主包或补全包。可选的 Memoria-Extra-Tools 有独立启动入口和存档，请在单独目录使用。
+
 **[下载最新正式版 · Windows x64](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/releases/latest)** · [使用说明](使用说明.md) · [更新日志](CHANGELOG.md)
 
 [中文故障反馈](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/issues/new?template=bug.md) · [中文改进建议](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/issues/new?template=feature.md)
 
-1. 下载 Favorite-HD-RFVP 主包。需要全解锁时再下载同版 Unlock 包。
+1. 七作常规版下载 Favorite-HD-RFVP 主包。需要全解锁时再下载同版 Unlock 包。
 2. 将 **Favorite-HD.exe、Start.cmd 和 Favorite-HD 文件夹** 一起解压到游戏主目录。
 3. 双击 **Favorite-HD.exe**。播放器读取原有游戏资源，在内存中适配脚本。发行版无需 Python。
 

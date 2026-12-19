@@ -24,6 +24,10 @@ use std::path::Path;
 
 use anyhow::Result;
 
+#[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
+#[path = "steam_memoria.rs"]
+pub(crate) mod steam_memoria;
+
 #[cfg(target_os = "uefi")]
 macro_rules! uefi_parser_stage {
     ($($arg:tt)*) => {
@@ -83,6 +87,8 @@ pub struct Parser {
     pub buffer: Arc<Vec<u8>>,
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
     pub translated_strings: Option<Arc<HashMap<usize, String>>>,
+    #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
+    extra_english: Option<Arc<steam_memoria::ExtraEnglish>>,
     #[cfg(feature = "old_school")]
     source: Box<dyn HcbByteSource>,
     /// The script bytes last fetched from `source`: an instruction and its operands come
@@ -200,6 +206,8 @@ impl Parser {
                 buffer,
                 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
                 translated_strings: None,
+                #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
+                extra_english: None,
                 nls,
                 sys_desc_offset: 0,
                 entry_point: 0,
@@ -215,6 +223,14 @@ impl Parser {
 
             uefi_parser_stage!("[UEFI] Parser::from_bytes before parser()");
             parser.parser()?;
+            #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
+            if parser.entry_point == 0x368fb && matches!(parser.buffer.len(),8621065|8621080) {
+                parser.translated_strings = steam_memoria::install(&parser.buffer)?;
+            } else if parser.entry_point == 223893 && parser.buffer.len() == 4154241
+                && std::env::var_os("FAVORITE_MEMORIA_OVERLAY").is_some()
+            {
+                parser.extra_english = steam_memoria::install_extra(&parser.buffer)?;
+            }
             uefi_parser_stage!("[UEFI] Parser::from_bytes after parser()");
 
             Ok(parser)
@@ -391,8 +407,16 @@ impl Parser {
     /// then convert it to a UTF-8 string due to the NLS
     pub fn read_cstring(&self, offset: usize, len: usize) -> Result<String> {
         #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
-        if let Some(text) = self.translated_strings.as_ref().and_then(|map| map.get(&offset)) {
-            return Ok(text.clone());
+        if let Some(english) = &self.extra_english {
+            if let Some(text) = english.display(&self.buffer, offset, len, steam_memoria::chinese()) {
+                return Ok(text);
+            }
+        }
+        #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
+        if steam_memoria::chinese() {
+            if let Some(text) = self.translated_strings.as_ref().and_then(|map| map.get(&offset)) {
+                return Ok(text.clone());
+            }
         }
 
         #[cfg(feature = "old_school")]

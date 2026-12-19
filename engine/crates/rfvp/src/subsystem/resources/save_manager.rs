@@ -100,7 +100,39 @@ impl SaveItem {
     }
 
     fn decode_bytes(nls: Nls, bytes: &[u8]) -> String {
-        crate::text_codec::decode(nls, bytes).0
+        let text = crate::text_codec::decode(nls, bytes).0;
+        #[cfg(all(windows, not(feature = "no_std")))]
+        if nls == Nls::ShiftJIS && !bytes.starts_with(b"\xEF\xBB\xBF")
+            && text.contains("&#") && std::env::var_os("FAVORITE_HD_STEAM_SAVE").is_some()
+        {
+            return Self::restore_legacy_preview(&text);
+        }
+        text
+    }
+
+    // Old Steam saves used the English script's Shift-JIS even for Chinese
+    // previews. encoding_rs escaped unrepresentable characters as decimal
+    // references. Only undo escapes that encoder could have emitted.
+    #[cfg(all(windows, not(feature = "no_std")))]
+    fn restore_legacy_preview(mut rest: &str) -> String {
+        let mut out = String::with_capacity(rest.len());
+        while let Some((before, tail)) = rest.split_once("&#") {
+            out.push_str(before);
+            rest = tail;
+            let digits = tail.bytes().take(7).take_while(u8::is_ascii_digit).count();
+            if tail.as_bytes().get(digits) == Some(&b';') && !tail.starts_with('0') {
+                if let Some(ch) = tail[..digits].parse::<u32>().ok().and_then(char::from_u32) {
+                    if encoding_rs::SHIFT_JIS.encode(ch.encode_utf8(&mut [0;4])).2 {
+                        out.push(ch);
+                        rest = &tail[digits+1..];
+                        continue;
+                    }
+                }
+            }
+            out.push_str("&#");
+        }
+        out.push_str(rest);
+        out
     }
 
     /// The header of a slot file. `buf` may be only the head of the file.
@@ -877,6 +909,21 @@ impl SaveManager {
 
     fn build_save_file_bytes(&self, nls: Nls, thumb_rgba: &[u8]) -> Result<Vec<u8>> {
         fn enc(nls: Nls, s: &str) -> Vec<u8> {
+            // The existing decoder honors a UTF-8 BOM per length-prefixed
+            // field. Leave ordinary SJIS fields and the snapshot untouched.
+            #[cfg(all(windows, not(feature = "no_std")))]
+            if nls == Nls::ShiftJIS && !s.is_empty()
+                && std::env::var_os("FAVORITE_HD_STEAM_SAVE").is_some()
+            {
+                let (encoded, _, escaped) = encoding_rs::SHIFT_JIS.encode(s);
+                if !escaped && !s.contains("&#") { return encoded.into_owned(); }
+                let mut end = s.len().min(u16::MAX as usize - 3);
+                while !s.is_char_boundary(end) { end -= 1; }
+                let mut bytes = Vec::with_capacity(3 + end);
+                bytes.extend_from_slice(b"\xEF\xBB\xBF");
+                bytes.extend_from_slice(&s.as_bytes()[..end]);
+                return bytes;
+            }
             crate::text_codec::encode(nls, s)
         }
 
@@ -998,6 +1045,41 @@ mod tests {
     #[cfg(feature = "no_std")]
     use alloc::string::ToString;
     use super::*;
+
+    #[cfg(all(windows, not(feature = "no_std")))]
+    #[test]
+    fn legacy_preview_only_decodes_unrepresentable_scalars() {
+        assert_eq!(SaveItem::restore_legacy_preview("&#26102;&#35760;A&#24518;"), "时记A忆");
+        let literal = "&#65;&#38;&#0;&#x4e00;&#55296;&#99999999;&#26102";
+        assert_eq!(SaveItem::restore_legacy_preview(literal), literal);
+    }
+
+    #[cfg(all(windows, not(feature = "no_std")))]
+    #[test]
+    #[ignore = "requires FAVORITE_HD_STEAM_SAVE"]
+    fn steam_memoria_preview_round_trip() {
+        assert!(std::env::var_os("FAVORITE_HD_STEAM_SAVE").is_some());
+        let mut manager = SaveManager::new();
+        manager.set_thumb_size(1, 1);
+        let thumb = vec![8, 40, 128, 255];
+        manager.set_current_title("Title".into());
+        manager.set_current_scene_title("记忆".into());
+        manager.set_current_script_content("时间 &#26102;".into());
+        let bytes = manager.build_save_file_bytes(Nls::ShiftJIS, &thumb).unwrap();
+        assert_eq!(&bytes[9..14], b"Title");
+        let item = SaveItem::load_from_mem(&bytes, Nls::ShiftJIS).unwrap();
+        assert_eq!(item.scene_title, "记忆");
+        assert_eq!(item.script_content, "时间 &#26102;");
+        assert_eq!(SaveItem::read_thumb_texture_from_mem(&bytes,1,1).unwrap(),thumb);
+        if let Some(path) = std::env::var_os("TEST_STEAM_OLD_SLOT") {
+            let bytes = std::fs::read(path).unwrap();
+            manager.load_save_buff(0, Nls::ShiftJIS, &bytes).unwrap();
+            let text = manager.get_script_content(0);
+            assert!(!text.is_empty() && !text.contains("&#"));
+            assert!(text.chars().any(|c| c == '时'));
+            eprintln!("Legacy preview restored ({} chars)", text.chars().count());
+        }
+    }
 
     #[test]
     fn a_slot_file_header_round_trips() {

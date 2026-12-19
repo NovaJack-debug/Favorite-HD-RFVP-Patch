@@ -38,6 +38,7 @@ jobs:
           rustup target add x86_64-pc-windows-gnu
           python -m pip install fonttools==4.69.1
           ./tools/Build-HD.ps1 -Upstream ./build/upstream -Output ./dist -Test
+          ./tools/Package-Steam.ps1 -Output ./dist
           $notes = (Get-Content ./CHANGELOG.md -Raw -Encoding utf8) -split '(?m)^## '
           if (!$notes[1].StartsWith("${{ steps.guard.outputs.version }} ")) { throw 'Check release notes' }
           ($notes[1] -replace '^[^\n]*\n','').Trim() | Set-Content ./dist/notes.md -Encoding utf8
