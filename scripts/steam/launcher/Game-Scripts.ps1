@@ -3,8 +3,8 @@ function Get-FavoriteGame {
     param([string]$Root, [string]$Language='auto',[switch]$SteamMemoria,[switch]$KnownPort)
     $path=Join-Path $PSScriptRoot 'profiles'
     try {
-        $items=@(Get-ChildItem -LiteralPath $path -File -Filter '*.json' -ErrorAction Stop)
-        if($items.Count -ne 7){throw 'count'}
+        $items=@(Get-ChildItem -LiteralPath $path -File -Filter '*.json' -ErrorAction Stop | Where-Object {$_.BaseName -in 'Hoshimemo_HD','HoshimemoEH_HD'})
+        if($items.Count -ne 2 -or 'Hoshimemo_HD' -notin $items.BaseName -or 'HoshimemoEH_HD' -notin $items.BaseName){throw 'Steam profiles'}
         $profiles=foreach($item in $items){
             $profileData=[IO.File]::ReadAllText($item.FullName) | ConvertFrom-Json
             if($item.BaseName -cne $profileData.Id -or $profileData.Id -notmatch '^[A-Za-z0-9_]+$'){throw 'id'}

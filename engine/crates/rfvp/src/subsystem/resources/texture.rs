@@ -392,6 +392,13 @@ impl NvsgTexture {
             }
         }
 
+        // Retail option sheets are BGR24, the individual controls are BGRA32.
+        #[cfg(all(windows, feature = "gpu-render", not(feature = "no_std"), not(feature = "old_school")))]
+        if self.entry_count == 1 && frame_len <= out_buff.len() as u64 && matches!(self.typ, TextureType::Single24Bit | TextureType::Single32Bit) {
+            steam_ui::classic::localize(&self.name, self.width, self.height, depth as usize,
+                &mut out_buff[..frame_len as usize]);
+        }
+
         // A complete single frame can take ownership without another image-sized copy.
         if self.entry_count == 1 && frame_len == out_buff.len() as u64 {
             #[cfg(all(windows, feature = "gpu-render", not(feature = "no_std"), not(feature = "old_school")))]

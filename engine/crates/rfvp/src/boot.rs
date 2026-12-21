@@ -36,7 +36,12 @@ pub fn load_script(nls: Nls) -> Result<Parser> {
         let mut script = Vec::new();
         std::io::stdin().lock().read_to_end(&mut script)?;
         anyhow::ensure!(script.len() >= 4, "Missing HD script");
-        return Parser::from_bytes(script, nls);
+        let mut parser = Parser::from_bytes(script, nls)?;
+        #[cfg(all(not(feature = "old_school"), feature = "gpu-render", not(feature = "no_std")))]
+        if let Ok(raw) = std::env::var("FAVORITE_HD_REWIND_PLAN") {
+            parser.install_rewind_overlay(&raw)?;
+        }
+        return Ok(parser);
     }
     let base_path = app_base_path();
     let opcode_path = App::find_hcb(base_path.get_path())?;

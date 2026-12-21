@@ -159,7 +159,9 @@ mod tests {
         const CHILD: &str = "FAVORITE_HD_REWIND_ARCHIVE_TEST_CHILD";
         let child = std::env::var_os(CHILD);
         let hd = std::env::var("FVP_TEST_CONTINUE_HCB").ok().map(|file| {
-            let script = crate::script::parser::Parser::new(file, Nls::GBK).unwrap();
+            let mut script = crate::script::parser::Parser::new(file, Nls::GBK).unwrap();
+            #[cfg(not(feature = "old_school"))]
+            script.test_rewind_overlay();
             assert!(crate::hd_rewind::detect(&script));
             crate::hd_rewind::game().unwrap()
         });
@@ -168,7 +170,9 @@ mod tests {
         } else { 1 };
         let path = child.as_ref().map(std::path::PathBuf::from).unwrap_or_else(||
             std::env::temp_dir().join(format!("favorite-rewind-test-{}", std::process::id())));
-        let mut game = GameData::default();
+        let audio = crate::rfvp_audio::AudioManager::with_backend(
+            Box::new(crate::rfvp_audio::CommandBackend::new()));
+        let mut game = GameData::with_audio_manager(Arc::new(audio));
         game.save_manager.hd_text_jump = true;
         game.save_manager.history_dir = Some(path.join("rewind-history"));
         game.save_manager.set_storage(Some(Arc::new(StdDir::new(&path))));
@@ -180,6 +184,8 @@ mod tests {
             parser.buffer = Arc::new(vec![0; parser.sys_desc_offset as usize]);
             if let Ok(file) = std::env::var("FVP_TEST_CONTINUE_HCB") {
                 parser = crate::script::parser::Parser::new(file, Nls::GBK).unwrap();
+                #[cfg(not(feature = "old_school"))]
+                parser.test_rewind_overlay();
             }
             game.save_manager.request_load(slot);
             runner.tick(&mut game, &mut parser, 16).unwrap();

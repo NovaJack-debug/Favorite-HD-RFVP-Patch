@@ -1,6 +1,14 @@
-# Steam《星空的记忆》本篇 · Memoria-Steam 安装说明
+# Steam《星空的记忆》本篇与 Eternal Heart · Memoria-Steam 安装说明
 
-仅支持 Windows x64、App 715580、Build 18442840。使用英文 HD 版的演出、语音和画面，在内存中读取玩家自己的简中本篇脚本。无需替换 EXE、重新打包或复制整套 SD 资源。Eternal Heart 和旧版脚本不在本次适配范围内。
+1.13 起两作共用一个 ZIP、一个 Favorite-HD.exe 和一个播放器。完整解压到游戏目录外的可写文件夹。只玩其中一作时只需设置该作。七作常规包请另外解压，切勿覆盖这里的同名文件。升级时保留 Favorite-HD-Data、EH-Bili 和游戏目录中的存档。
+
+## Eternal Heart · App 2138000
+
+双击 **Steam-EH.cmd** 查看两行带完整路径的命令。英文原版、官方补丁英文版和覆盖安装的汉化版复制第一行。仅将 B 站汉化单独放入 EH-Bili 时复制第二行。在 Steam 库右键 Eternal Heart → 属性 → 通用 → 启动选项，粘贴整行并保留 `%command%`。该脚本只显示命令，游戏从 Steam 启动。详见 [EH 安装顺序和存档目录](../使用说明.md#steam-版-eternal-heart-hd)。
+
+## 本篇 · App 715580
+
+仅支持 Windows x64、App 715580、Build 18442840。使用英文 HD 版的演出、语音和画面，在内存中读取玩家自己的简中本篇脚本。无需替换 EXE、重新打包或复制整套 SD 资源。下文的 Steam-Setup.cmd、简中脚本导入和双语功能仅适用于本篇。
 
 **玩官中只需下载文件名含 `Memoria-Steam` 的 ZIP**。无需安装七作主包、Memoria-Extra-Tools 或第三方补丁。如果游戏目录里已有第三方补丁，先看[与第三方补丁共存](#与第三方补丁共存)。
 
@@ -59,9 +67,17 @@ Favorite-HD.exe --steam-setup "E:\Games\Hoshizora no Memoria -Wish upon a Shooti
 | --- | --- |
 | 还没装第三方补丁 | 等 Steam 英文 HD 下载完成，先成功运行一次新版 `Steam-Setup.cmd`，再安装下列任一补丁。**只解压 RFVP 不会生成缓存。** |
 | 已装 `【方案一】星空的记忆steam官中bug修复包.7z` | 该方案替换了英文 `Hoshimemo_HD.hcb`。新版优先寻找可用的英文原件或缓存。若启动提示 **E217**，按下方步骤补回英文原件。 |
-| 已装 `EN.HoshiMemo_CN_HD_Port_0.1.2.7z` | 可保留已识别的 `scn.hcb`，包括该版可选回跳脚本。直接运行新版设置。RFVP 使用自身的回跳功能，不继承第三方回跳逻辑。 |
+| 已装 `EN.HoshiMemo_CN_HD_Port_0.1.2.7z` | 可保留普通版或可选回跳版 `scn.hcb`。有官中时默认沿用原双语模式。只有 HD Port 汉化时可直接启动，详见下文。 |
 
 普通官中模式始终需要自己的 Steam 简中 `Memoria.hcb`。两种第三方脚本均不能代替它。若要使用独立补全工具，请另建目录，按 Memoria-Extra-Tools 内的 `使用说明.md` 运行 `Setup.cmd`。两个工具各自管理缓存。
+
+### 直接使用 HD Port 0.1.2 汉化
+
+在 Steam 英文 HD 原版上，将 HD Port 0.1.2 的 `scn.hcb`、`graph` 和 `graph_bg` 放入游戏根目录。合并文件夹前请备份原文件。RFVP 无需替换 EXE。普通版与可选回跳版均可。对可选版，RFVP 会校验其对应的普通版，并在虚拟机执行时屏蔽额外的回跳指令。可保留同目录下的 `scn.hcb.rfvp-rewind.json`，没有该文件也能识别 0.1.2。两者只用 RFVP 的 LOG 和 F7 回跳，磁盘上的脚本保持原样。
+
+没有导入官中、游戏目录也没有 `Memoria.hcb` 时，默认自动识别 HD Port（已保存英语偏好时除外）。若已装官中，仍优先使用原双语模式。需要指定 HD Port 时，在 Steam 启动选项中将原来的 `%command%` 改成 `--steam-port %command%`，保留前面带引号的 RFVP 启动器路径。去掉 `--steam-port` 即可恢复默认选择。
+
+直读模式只使用 HD Port 中文，不提供 Alt+L 切换。两种 `scn.hcb` 共用游戏目录下的 `Favorite-HD-Data\Steam-715580-Port` 存档和回跳历史，与双语模式、独立补全工具及第三方回跳存档分开。请勿混用进度。此模式要求根目录中保留英文原版 `Hoshimemo_HD.hcb`。
 
 ### 补回原版脚本和界面资源
 

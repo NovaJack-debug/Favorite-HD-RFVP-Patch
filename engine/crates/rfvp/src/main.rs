@@ -116,6 +116,10 @@ static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[cfg(all(not(feature = "no_std"), feature = "gpu-render"))]
 fn main() -> Result<()> {
     #[cfg(all(windows, not(feature = "old_school")))]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--rewind-plan")) {
+        return hd_rewind::compat::preflight();
+    }
+    #[cfg(all(windows, not(feature = "old_school")))]
     if std::env::var_os("FAVORITE_HD_LOG").is_some() {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {

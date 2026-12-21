@@ -7,7 +7,7 @@
 )
 # Game is the stock English HD directory. A and B are the extracted roots
 # of 方案一 and EN.HoshiMemo_CN_HD_Port_0.1.2. PatchPath is the packaged
-# Favorite-HD folder. No player, Steam client, game EXE or GUI is started.
+# Favorite-HD folder. Only headless preflight is used. No game or Steam client.
 $ErrorActionPreference='Stop'
 $Game=(Get-Item -LiteralPath $Game).FullName
 $ChineseScript=(Get-Item -LiteralPath $ChineseScript).FullName
@@ -112,14 +112,58 @@ try{
     if((Get-Item -LiteralPath $damaged).Length -ne 1){throw 'Modified script cache was overwritten'}
     $priorB=New-SteamFixture 'Port first' $Game
     Copy-Interface $B $priorB
+    $portDigest=$null
+    $onlyB=New-SteamFixture 'Port without official CN' $Game
+    [IO.File]::Delete("$onlyB/Memoria.hcb")
+    Copy-Interface $B $onlyB
     foreach($scriptFile in "$B/scn.hcb","$B/可选功能-文本回跳/scn.hcb"){
         [IO.File]::Copy($scriptFile,"$priorB/scn.hcb",$true)
         $null=& $launcher -Game $priorB -SteamSetup
         Assert-Compatible $priorB $Game
+        [IO.File]::Copy($scriptFile,"$onlyB/scn.hcb",$true)
+        $restored=& "$PatchPath/Prepare-Rewind.ps1" ([IO.File]::ReadAllBytes($scriptFile))
+        $clean=[BitConverter]::ToString($sha.ComputeHash($restored)).Replace('-','')
+        if($clean -ne (Get-FileHash -LiteralPath "$B/scn.hcb").Hash){throw 'Port script restoration failed'}
+        $explicit=& $launcher -Game $priorB -PrepareOnly -SteamPort
+        $automatic=& $launcher -Game $onlyB -PrepareOnly
+        $runtime=& $launcher -Game $onlyB -PrepareOnly -WithRewindPlan
+        if((Get-FileHash -LiteralPath $scriptFile).Hash -ne $clean){
+            if(!$runtime.Plan -or $runtime.Bytes[326184] -ne 6 -or
+               ($runtime.Plan|ConvertFrom-Json).original -ne $clean){
+                throw 'Optional Port script was not delegated to the VM'
+            }
+        }elseif($runtime.Plan){throw 'Unexpected overlay on ordinary Port script'}
+        foreach($script in $explicit,$automatic){
+            if($script.Length -ne 4789678 -or [BitConverter]::ToString($script,326184,5) -ne '08-08-03-1A-00' -or
+               [BitConverter]::ToString($script,526565,4) -ne '14-0C-02-1F'){throw 'Invalid Port rewind hooks'}
+            $digest=[BitConverter]::ToString($sha.ComputeHash($script))
+            if($portDigest -and $digest -ne $portDigest){throw 'Port rewind variant changed prepared bytecode'}
+            $portDigest=$digest
+        }
+        if(Test-Path -LiteralPath "$onlyB/Favorite-HD-Data"){throw 'Port dry run wrote game data'}
+        if((Get-FileHash -LiteralPath "$onlyB/scn.hcb").Hash -ne (Get-FileHash -LiteralPath $scriptFile).Hash){
+            throw 'Automatic Port detection modified scn.hcb'
+        }
         if((Get-FileHash -LiteralPath "$priorB/scn.hcb").Hash -ne (Get-FileHash -LiteralPath $scriptFile).Hash){
             throw 'The installed port script was changed'
         }
     }
+    # A harmless byte of extra padding changes the optional script's hash.
+    # The corresponding ordinary edition must still be identified exactly.
+    $variant=[IO.File]::ReadAllBytes("$B/可选功能-文本回跳/scn.hcb")
+    $padded=New-Object byte[] ($variant.Length+1)
+    $variant.CopyTo($padded,0)
+    [IO.File]::WriteAllBytes("$onlyB/scn.hcb",$padded)
+    $fork=& $launcher -Game $onlyB -PrepareOnly -WithRewindPlan
+    if($fork.Strategy -ne 'dynamic' -or ($fork.Plan|ConvertFrom-Json).original -ne $clean){
+        throw 'Compatible Port variant not detected'
+    }
+    $variant[5]=$variant[5] -bxor 1
+    [IO.File]::WriteAllBytes("$onlyB/scn.hcb",$variant)
+    Assert-ErrorCode $onlyB E104
+    [IO.File]::Delete("$onlyB/scn.hcb")
+    try{$null=& $launcher -Game $onlyB -PrepareOnly -SteamPort;throw 'Missing Port accepted'}
+    catch{if(!$_.Exception.Message.StartsWith('[E104]')){throw}}
     [IO.File]::Copy("$B/scn.hcb","$priorB/other.chb")
     Assert-ErrorCode $priorB E104
     [IO.File]::Delete("$priorB/other.chb")

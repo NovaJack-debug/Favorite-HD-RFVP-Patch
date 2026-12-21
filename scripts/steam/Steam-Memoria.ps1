@@ -60,7 +60,7 @@ function Assert-MemoriaChinese([string]$Path) {
     }
 }
 
-function Get-MemoriaSteam([string]$Root,[string]$Data,[string]$Patch,[string]$Import,[string]$Mode,[bool]$DryRun,[bool]$Setup,[string]$Backup,[bool]$Window){
+function Get-MemoriaSteam([string]$Root,[string]$Data,[string]$Patch,[string]$Import,[string]$Mode,[bool]$DryRun,[bool]$Setup,[string]$Backup,[bool]$Window,[bool]$ForcePort=$false){
     $hd=Join-Path $Root 'Hoshimemo_HD.hcb'
     if(![IO.File]::Exists($hd)){return}
     $hash=(Get-FileHash -LiteralPath $hd -Algorithm SHA256).Hash
@@ -79,13 +79,25 @@ function Get-MemoriaSteam([string]$Root,[string]$Data,[string]$Patch,[string]$Im
             throw "[E104] 无法识别额外脚本 $($file.Name)。请备份到子目录。仅兼容 HD Port 0.1.2 的标准版和可选回跳版 scn.hcb。"
         }
     }
-    $promptMode=if($Window -and $Setup){'Window'}else{'None'}
-    $base=Resolve-MemoriaBase -Game $Root -Cache $local -Hash $hash -Backup $Backup -DryRun:$DryRun -Prompt $promptMode
-    if($base.Note){Write-LaunchLog $base.Note}
     $cn=Join-Path $local 'Memoria.hcb'
     $old=Join-Path $Root 'Memoria.hcb'
     $lang=Join-Path $local 'language.txt'
-    $cmd='"'+[IO.Path]::GetFullPath((Join-Path $Patch '../Favorite-HD.exe'))+'" %command%'
+    $cmd='"'+[IO.Path]::GetFullPath((Join-Path $Patch '../Favorite-HD.exe'))+'"'
+    # Keep existing bilingual installs and their save format on the stock VM.
+    $portOnly=$extra.Count -eq 1 -and !$Import -and !$Backup -and
+        ![IO.File]::Exists($old) -and ![IO.File]::Exists($cn) -and
+        ($Mode -eq 'gbk' -or ($Mode -eq 'auto' -and !([IO.File]::Exists($lang) -and [IO.File]::ReadAllText($lang).Trim() -eq 'en')))
+    if($ForcePort -or ($portOnly -and !$Setup)){
+        if($extra.Count -ne 1){throw '[E104] --steam-port 需要游戏根目录中的 HD Port 0.1.2 普通版或可选回跳版 scn.hcb。'}
+        if($hash -ne $memoriaStock){throw '[E214] HD Port 直读需要 Steam 本篇英文 HD 原版。请勿与替换主脚本的方案一混装。'}
+        $save=Join-Path $Root 'Favorite-HD-Data/Steam-715580-Port'
+        return [pscustomobject]@{DirectPort=$true; Save=$save; Command=($cmd+' --steam-port %command%')
+            Base=[pscustomobject]@{Port=$true; HD=$extra[0].FullName}}
+    }
+    $promptMode=if($Window -and $Setup){'Window'}else{'None'}
+    $base=Resolve-MemoriaBase -Game $Root -Cache $local -Hash $hash -Backup $Backup -DryRun:$DryRun -Prompt $promptMode
+    if($base.Note){Write-LaunchLog $base.Note}
+    $cmd+=' %command%'
     if(!$Import -and [IO.File]::Exists($old)){$Import=$old}
     if($Import){
         Assert-MemoriaChinese $Import
@@ -118,6 +130,7 @@ function Get-MemoriaSteam([string]$Root,[string]$Data,[string]$Patch,[string]$Im
 
 function Show-MemoriaSetup($SteamInfo,[bool]$Window){
     $status=if($SteamInfo.Chinese){'已导入官中。Alt+L 可切换后续文本。'}else{'当前仅英文。可导入自己的简中 Memoria.hcb。'}
+    if($SteamInfo.Base.Port -and !$SteamInfo.Chinese){$status='检测到 HD Port 0.1.2。未导入官中时可直接使用 scn.hcb 和 RFVP 回跳。'}
     if($SteamInfo.SD){$status+=' 请将 Steam 游戏语言切换为英语，等待下载完成。'}
     elseif($SteamInfo.Base.Assets.Keys.Count -eq 270){
         $status+=[Environment]::NewLine+'英文原件缓存完整（英文脚本、269 项界面和 1 项 CG 资源）。'

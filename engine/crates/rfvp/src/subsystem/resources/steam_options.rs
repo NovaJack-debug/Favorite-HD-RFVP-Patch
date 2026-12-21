@@ -13,7 +13,7 @@ const ACTIVE: [u8;4] = [255,232,184,153];
 const FIELD: [u8;4] = [160,127,48,153];
 const POPUP: [u8;4] = [160,127,48,204];
 
-const TITLES: [&str; 37] = [
+pub(super) const TITLES: [&str; 37] = [
     "", "显示模式", "右键功能", "自动移动鼠标指针", "自动隐藏鼠标指针", "指针样式",
     "切换到其他窗口时", "显示确认对话框", "主音量", "背景音乐", "角色语音", "音效",
     "环境音", "系统音效", "手动翻页时停止语音", "语音播放时的背景音乐", "音乐版本",
@@ -25,7 +25,7 @@ const TITLES: [&str; 37] = [
 ];
 
 impl Canvas<'_> {
-    fn fill_rect(&mut self, x:i32, y:i32, w:i32, h:i32, bgra:[u8;4]) {
+    pub(super) fn fill_rect(&mut self, x:i32, y:i32, w:i32, h:i32, bgra:[u8;4]) {
         for row in y..y+h {
             let start = ((row*self.w+x)*4) as usize;
             for px in self.pixels[start..start + w as usize*4].chunks_exact_mut(4) {
@@ -34,13 +34,13 @@ impl Canvas<'_> {
         }
     }
 
-    fn fit(&self, text:&str, max:i32, size:f32) -> (f32, i32) {
+    pub(super) fn fit(&self, text:&str, max:i32, size:f32) -> (f32, i32) {
         let width: f32 = text.chars().map(|ch| self.font.metrics(ch,size).advance_width).sum();
         let scale = (max as f32/width.max(1.0)).min(1.0);
         (size*scale,(width*scale).round() as i32)
     }
 
-    fn left(&mut self, text:&str, x:i32, y:i32, max:i32, size:f32, color:[u8;3]) {
+    pub(super) fn left(&mut self, text:&str, x:i32, y:i32, max:i32, size:f32, color:[u8;3]) {
         if text.is_empty() { return; }
         let (size,width) = self.fit(text,max,size);
         self.label(text,x+width/2,y,size,0,color,EDGE,1);
@@ -48,7 +48,7 @@ impl Canvas<'_> {
 
     // Limit reconstruction to the white lettering and its antialiased edge.
     // The two sheets share a few labels, so neither has a clean source there.
-    fn clear_type(&mut self, x:i32, y:i32, w:i32, h:i32) {
+    pub(super) fn clear_type(&mut self, x:i32, y:i32, w:i32, h:i32) {
         let mut mask = vec![false; (w*h) as usize];
         let mut region = Vec::new();
         let stride = self.w as usize * 4;
@@ -139,6 +139,16 @@ fn font_preview(c:&mut Canvas<'_>, columns:bool) -> bool {
     restored
 }
 
+// Steam EH retains the original HD list and preview. Restore only the
+// empty input fields and the three missing states of the font button.
+pub(super) fn eh_font_controls(c: &mut Canvas<'_>, id: &str) {
+    match (id, c.w, c.h) {
+        ("opt_sheet1", 1920, 1080) => c.left("Text Font", 980, 630, 350, 25., WHITE),
+        ("opt_parts", 1500, 855) => font_picker(c, "Select font"),
+        _ => {}
+    }
+}
+
 pub(super) fn english_font_controls(c:&mut Canvas<'_>, id:&str) {
     match (id,c.w,c.h) {
         ("opt_sheet1",1920,1080) => {
@@ -154,8 +164,14 @@ pub(super) fn english_font_controls(c:&mut Canvas<'_>, id:&str) {
 // its font controls. Keep the normal and highlighted UVs and the list hit
 // areas. The engine supplies the installed font names and scroll buttons.
 fn font_picker(c:&mut Canvas<'_>, label:&str) {
+    let eh = c.h == 855;
+    let (field, normal, active, ink) = if eh {
+        ([103,140,0,153], [103,140,0,102], [254,255,184,153], [3,79,74])
+    } else {
+        (FIELD, NORMAL, ACTIVE, EDGE)
+    };
     for x in [0,380] {
-        c.fill_rect(x,558,265,30,FIELD);
+        c.fill_rect(x,558,265,30,field);
         frame(c,x,558,265,30,1);
     }
     for (state,x) in [270,650,760].into_iter().enumerate() {
@@ -168,12 +184,13 @@ fn font_picker(c:&mut Canvas<'_>, label:&str) {
                 c.pixels.copy_within(src..src+9*4,dst);
             }
         }
-        let bg = if state==0 { NORMAL } else { ACTIVE };
+        let bg = if state==0 { normal } else { active };
         c.fill_rect(x+9,558,92,30,bg);
         frame(c,x+8,558,94,30,1);
         let (size,_) = c.fit(label,88,22.0);
-        c.label(label,x+55,573,size,0,if state==0 {WHITE} else {EDGE},EDGE,0);
+        c.label(label,x+55,573,size,0,if state==0 {WHITE} else {ink},ink,0);
     }
+    if eh { return; } // EH ships the complete dropdown and scrollbar.
     // List and scrollbar are adjacent to the existing arrow sprites at x=300.
     for (x,width) in [(0,265),(270,30)] {
         c.fill_rect(x,588,width,237,POPUP);

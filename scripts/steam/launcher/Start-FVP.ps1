@@ -3,8 +3,12 @@
     [ValidateSet('auto','sjis','gbk','utf8')][string]$Encoding='auto',
     [switch]$OriginalProgress,
     [switch]$PrepareOnly,
+    [switch]$WithRewindPlan,
     [switch]$CheckOnly,
+    [switch]$SteamEH,
+    [switch]$SteamEHBili,
     [switch]$SteamSetup,
+    [switch]$SteamPort,
     [string]$ImportSteamCN,
     [string]$ImportSteamHD,
     [switch]$Gui
@@ -13,6 +17,7 @@ $ErrorActionPreference='Stop'
 $logFile=$null
 $selected=$null
 $adapter=$null
+$rewindPlan=$null
 $stage='E100'
 $hint='检查游戏主目录和读取权限。'
 $folder=$Game
@@ -37,6 +42,22 @@ try {
     $source=Get-Item -LiteralPath $Game -Force
     if(!$source.PSIsContainer){throw '[E100] 请选择游戏所在的文件夹。'}
     $folder=$source.FullName
+    # Both games share one verified player. Route EH before opening the base
+    # game's cache, reading its language preference or importing a script.
+    $hasEH=[IO.File]::Exists((Join-Path $folder 'HoshimemoEH_HD.hcb'))
+    $hasBase=[IO.File]::Exists((Join-Path $folder 'Hoshimemo_HD.hcb'))
+    if($SteamEH -or $SteamEHBili -or ($hasEH -and !$hasBase)){
+        if(!$hasEH -or $SteamSetup -or $SteamPort -or $ImportSteamCN -or $ImportSteamHD){
+            throw '[E214] Steam-Setup.cmd 和 --steam-port 仅适用于本篇。Eternal Heart 请使用 Steam-EH.cmd 显示的启动选项。'
+        }
+        . (Join-Path $PSScriptRoot 'Check-Startup.ps1')
+        Test-FavoriteFiles $PSScriptRoot @('Start-FVP.ps1','Start-EH.ps1')
+        $ehArgs=@{Game=$folder;Encoding=$Encoding;SteamEH=$true;SteamEHBili=$SteamEHBili;Gui=$Gui;
+                  PrepareOnly=$PrepareOnly;WithRewindPlan=$WithRewindPlan;CheckOnly=$CheckOnly;OriginalProgress=$OriginalProgress}
+        & (Join-Path $PSScriptRoot 'Start-EH.ps1') @ehArgs
+        return
+    }
+    if(!$hasBase){throw '[E214] 请用 Steam-Setup.cmd 设置本篇，或用 Steam-EH.cmd 查看 Eternal Heart 的启动选项。'}
     $data=Join-Path $folder 'Favorite-HD-Data'
     # In a standalone Steam installation keep the imported script and launch
     # preferences next to the launcher. Do not copy them into the game depot.
@@ -54,13 +75,16 @@ try {
         . $helper
     }
     $files=@('VERSION','features.json','Start-FVP.ps1','Check-Startup.ps1','Game-Scripts.ps1','Adapt-HD.ps1')
-    $files+=@(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'profiles') -File -Filter '*.json' | ForEach-Object {'profiles/'+$_.Name})
+    $files+='profiles/Hoshimemo_HD.json','profiles/HoshimemoEH_HD.json'
     Test-FavoriteFiles $PSScriptRoot $files
     $version=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VERSION')).Trim()
     $features=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'features.json')) | ConvertFrom-Json
     Write-LaunchLog "Favorite HD $version | $($features.branch) | $folder | $Encoding | PowerShell $($PSVersionTable.PSVersion)"
     $stage='E100';$hint='无法检查游戏目录，请确认安装位置和读取权限。'
     $steamInfo=$null
+    if($SteamPort -and ($SteamSetup -or $ImportSteamCN -or $ImportSteamHD -or $Encoding -notin 'auto','gbk')){
+        throw '[E214] --steam-port 仅用于直接启动本篇 HD Port 中文脚本，请勿与导入或英文模式合用。'
+    }
     if($features.branch -eq 'main' -and [IO.File]::Exists((Join-Path $folder 'Hoshimemo_HD.hcb'))){
         Test-FavoriteFiles $PSScriptRoot @('Steam-Memoria.ps1','Memoria-Compat.ps1','Memoria-Assets.ps1','Memoria-Assets.csv')
         . (Join-Path $PSScriptRoot 'Memoria-Compat.ps1')
@@ -71,13 +95,14 @@ try {
             Add-Type -AssemblyName System.Windows.Forms
             $picker=New-Object Windows.Forms.OpenFileDialog
             try{
-                $picker.Title='请选择 Steam 简中 Memoria.hcb，取消则仅使用英文'
+                $picker.Title='请选择 Steam 简中 Memoria.hcb，取消则跳过导入'
                 $picker.Filter='Steam 简中脚本|Memoria.hcb'
                 if($picker.ShowDialog() -eq 'OK'){$ImportSteamCN=$picker.FileName}
             }finally{$picker.Dispose()}
         }
-        $steamInfo=Get-MemoriaSteam $folder $data $PSScriptRoot $ImportSteamCN $Encoding ([bool]$PrepareOnly) ([bool]$SteamSetup) $ImportSteamHD ([bool]$Gui)
+        $steamInfo=Get-MemoriaSteam $folder $data $PSScriptRoot $ImportSteamCN $Encoding ([bool]$PrepareOnly) ([bool]$SteamSetup) $ImportSteamHD ([bool]$Gui) ([bool]$SteamPort)
     }
+    $directPort=$steamInfo -and $steamInfo.DirectPort
     if($steamInfo){
         if($OriginalProgress){throw '[E402] Steam 存档与日版不同，不能直接导入原版进度。'}
         if($SteamSetup -or ($steamInfo.SD -and !$CheckOnly -and !$PrepareOnly)){
@@ -86,13 +111,20 @@ try {
         }
         if($steamInfo.SD){throw '[E216] 已识别 Steam 简中资源，请先导入官中并切换至英语获取高清资源。'}
         $selected=Get-FavoriteGame $folder 'sjis' -SteamMemoria -KnownPort:$steamInfo.Base.Port
-        $selected.First=1613
-        $selected.Menu=[pscustomobject]@{Exit=228021;Current=553489;List=566612}
-        $Encoding='sjis'
-        $display=if($steamInfo.English){'English'}else{'简体中文'}
+        if($directPort){
+            $selected.CN='scn.hcb'
+            $selected.HasCN=$true
+            $Encoding='gbk'
+            $display='HD Port 0.1.2 | RFVP rewind'
+        }else{
+            $selected.First=1613
+            $selected.Menu=[pscustomobject]@{Exit=228021;Current=553489;List=566612}
+            $Encoding='sjis'
+            $display=if($steamInfo.English){'English'}else{'简体中文'}
+        }
         Write-LaunchLog "Steam 715580 | $display | 存档 $($steamInfo.Save)"
     }else{
-        if($SteamSetup -or $ImportSteamCN -or $ImportSteamHD){throw '[E214] 请选择 Steam 版星空的记忆本篇目录。'}
+        if($SteamPort -or $SteamSetup -or $ImportSteamCN -or $ImportSteamHD){throw '[E214] 请选择 Steam 版星空的记忆本篇目录。'}
         $selected=Get-FavoriteGame $folder $Encoding
     }
     $id=$selected.Id
@@ -113,10 +145,11 @@ try {
         $files+=$adapter
         if($selected.Gallery.Kind -eq 'EH'){$files+='eh-gallery-marker.nvsg'}
     }
-    if($features.rewind -and $Encoding -eq 'gbk'){$files+='Prepare-Rewind.ps1','Legacy-Rewind.json'}
+    $probeRewind=$features.rewind -and (!$steamInfo -or $directPort)
+    if($probeRewind){$files+='Prepare-Rewind.ps1','Legacy-Rewind.json','FVP-Player.exe'}
     if($OriginalProgress){$files+='Import-Progress.ps1'}
     if(!$PrepareOnly){
-        $files+='FVP-Player.exe'
+        if(!$probeRewind){$files+='FVP-Player.exe'}
         if($features.fonts){$files+='Sync-Fonts.ps1','SystemFonts.cs'}
     }
     $stage='E301';$hint='请检查补丁文件是否完整并可读取。'
@@ -125,14 +158,30 @@ try {
     $scriptPath=if($steamInfo){$steamInfo.Base.HD}else{Join-Path $folder $scriptName}
     $bytes=[IO.File]::ReadAllBytes($scriptPath)
     $layout=Read-FavoriteLayout $bytes $selected $scriptName
-    if($steamInfo){Repair-MemoriaScript $bytes}
+    if($steamInfo -and !$directPort){Repair-MemoriaScript $bytes}
     Write-LaunchLog "脚本长度=$($bytes.Length) 调用表=$($layout.Table) 追加数据=$($bytes.Length-$layout.End)"
-    if($Encoding -eq 'gbk'){
-        if($features.rewind){
-            $stage='E207';$hint='旧版回跳兼容检查失败。请确认 Legacy-Rewind.json 完整，使用未被其他补丁改写的汉化脚本。'
-            $bytes=& (Join-Path $PSScriptRoot 'Prepare-Rewind.ps1') $bytes
+    if($probeRewind){
+        $stage='E207';$hint='回跳兼容检查失败。请检查脚本及配套播放器。'
+        if(!$rewindPlan){
+            $rewindPlan=& "$PSScriptRoot/Prepare-Rewind.ps1" $bytes -ScriptPath $scriptPath -PlanOnly -Project:($PrepareOnly -and !$WithRewindPlan)
         }
-        if($selected.HasJP){
+        if($rewindPlan.Ignored){Write-LaunchLog '已忽略损坏或版本不符的回跳说明文件。'}
+        elseif($rewindPlan.Verified){Write-LaunchLog '已核验脚本旁的回跳兼容说明。'}
+        Write-LaunchLog "rewind compatibility | $($rewindPlan.Strategy)"
+        $bytes=$rewindPlan.Bytes
+        if($PrepareOnly -and !$WithRewindPlan -and $rewindPlan.Strategy -ne 'plain'){
+            $layout=Read-FavoriteLayout $bytes $selected $scriptName
+        }
+    }
+    if($Encoding -eq 'gbk'){
+        if($directPort){
+            $clean=if($rewindPlan){$rewindPlan.Original}else{
+                $sha=[Security.Cryptography.SHA256]::Create()
+                try{[BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')}finally{$sha.Dispose()}
+            }
+            if($clean -ne $memoriaPortClean){throw '[E207] HD Port 0.1.2 普通版校验不符，请检查 scn.hcb 和回跳兼容配置。'}
+            $bytes=Expand-FavoriteTranslation $bytes $layout $selected
+        }elseif($selected.HasJP){
             $stage='E206';$hint="无法读取原版 $($selected.JP)，请检查文件是否完整并可读取。"
             $original=[IO.File]::ReadAllBytes((Join-Path $folder $selected.JP))
             $native=Read-FavoriteLayout $original $selected $selected.JP
@@ -161,7 +210,8 @@ try {
         }
         Test-FavoriteDirectory $data
         if(!$steamInfo){Test-FavoriteDirectory "$data/save"}
-        if($features.rewind -and (!$steamInfo -or !$CheckOnly)){Test-FavoriteDirectory "$folder/Favorite-HD-Data/rewind-history"}
+        if($directPort){Test-FavoriteDirectory "$($steamInfo.Save)/rewind-history"}
+        elseif($features.rewind -and (!$steamInfo -or !$CheckOnly)){Test-FavoriteDirectory "$folder/Favorite-HD-Data/rewind-history"}
         if($features.fonts){Test-FavoriteDirectory "$PSScriptRoot/font-cache"}
         if($notice){
             Write-Warning $notice
@@ -179,7 +229,10 @@ try {
         $stage='E402';$hint='无法导入原版进度。请检查 save/save.bin 的版本、文件完整性和存档写入权限。'
         & (Join-Path $PSScriptRoot 'Import-Progress.ps1') $folder $data $bytes
     }
-    if($PrepareOnly){return ,$bytes}
+    if($PrepareOnly){
+        if($WithRewindPlan){return [pscustomobject]@{Bytes=$bytes;Plan=$rewindPlan.Wire;Strategy=$rewindPlan.Strategy}}
+        return ,$bytes
+    }
 
     $player=Join-Path $PSScriptRoot 'FVP-Player.exe'
     $start=New-Object Diagnostics.ProcessStartInfo
@@ -189,10 +242,16 @@ try {
     $start.RedirectStandardInput=$true
     $start.Arguments='--project-dir "'+$folder+'" --nls '+$Encoding+' --system-font --text-hidpi true'
     $start.EnvironmentVariables['FAVORITE_HD_DIRECT']='1'
+    $start.EnvironmentVariables.Remove('FAVORITE_HD_REWIND_PLAN')
+    if($rewindPlan.Wire){$start.EnvironmentVariables['FAVORITE_HD_REWIND_PLAN']=$rewindPlan.Wire}
     foreach($key in 'FAVORITE_HD_MEMORIA_CN','FAVORITE_HD_LANGUAGE_FILE','FAVORITE_HD_ENGLISH','FAVORITE_HD_STEAM_SAVE','FAVORITE_MEMORIA_EN','FAVORITE_MEMORIA_OVERLAY','FAVORITE_MEMORIA_INDEX','FAVORITE_MEMORIA_BASE','FAVORITE_MEMORIA_KEYS'){
         $start.EnvironmentVariables.Remove($key)
     }
-    if($steamInfo){
+    foreach($key in 'FAVORITE_HD_STEAM_PORT','FAVORITE_HD_STEAM_EH','FAVORITE_HD_UI_CN'){$start.EnvironmentVariables.Remove($key)}
+    if($directPort){
+        $start.EnvironmentVariables['FAVORITE_HD_STEAM_PORT']='1'
+        $start.EnvironmentVariables['FAVORITE_HD_STEAM_SAVE']=$steamInfo.Save
+    }elseif($steamInfo){
         Set-MemoriaAssets $start $steamInfo.Base
         $start.EnvironmentVariables['FAVORITE_HD_STEAM_SAVE']=$steamInfo.Save
         if($steamInfo.Chinese){

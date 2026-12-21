@@ -86,6 +86,8 @@ pub struct Parser {
     #[cfg(not(feature = "old_school"))]
     pub buffer: Arc<Vec<u8>>,
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
+    pub(crate) rewind_overlay: Option<Arc<crate::hd_rewind::compat::Plan>>,
+    #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
     pub translated_strings: Option<Arc<HashMap<usize, String>>>,
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
     extra_english: Option<Arc<steam_memoria::ExtraEnglish>>,
@@ -125,6 +127,21 @@ struct FetchWindow {
 unsafe impl Sync for Parser {}
 
 impl Parser {
+    #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
+    pub(crate) fn install_rewind_overlay(&mut self, raw: &str) -> Result<()> {
+        let plan: crate::hd_rewind::compat::Plan = serde_json::from_str(raw)?;
+        plan.check(&self.buffer)?;
+        self.rewind_overlay = Some(Arc::new(plan));
+        Ok(())
+    }
+
+    #[cfg(all(test, windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
+    pub(crate) fn test_rewind_overlay(&mut self) {
+        if let Some(path) = std::env::var_os("TEST_REWIND_PLAN") {
+            self.install_rewind_overlay(&std::fs::read_to_string(path).unwrap()).unwrap();
+        }
+    }
+
     /// Verify the VM's saved cursor and call frames against this script's
     /// instruction boundaries before restoring a Favorite HD save.
     #[cfg(all(windows, feature = "gpu-render", not(feature = "old_school")))]
@@ -137,14 +154,22 @@ impl Parser {
             if address >= code.len() {
                 return false;
             }
+            #[cfg(not(feature = "no_std"))]
+            if self.rewind_overlay.as_ref().is_some_and(|m|m.blocked(address)) {return false;}
             while cursor < address {
+                #[cfg(not(feature = "no_std"))]
+                if let Some(m) = self.rewind_overlay.as_ref().filter(|m|m.blocked(cursor)) {
+                    cursor=m.end;
+                    continue;
+                }
                 // HCB opcodes are a byte, with fixed-width operands except
                 // PushString, whose first operand is its byte length.
-                let operands = match code[cursor] {
+                let Ok(op) = self.read_u8(cursor) else {return false};
+                let operands = match op {
                     0x02 | 0x06 | 0x07 | 0x0a | 0x0d => 4,
                     0x01 | 0x03 | 0x0b | 0x0f | 0x11 | 0x15 | 0x17 => 2,
                     0x0c | 0x10 | 0x12 | 0x16 | 0x18 => 1,
-                    0x0e => 1 + code[cursor + 1] as usize,
+                    0x0e => match self.read_u8(cursor + 1) { Ok(n)=>1+n as usize, Err(_)=>return false },
                     _ => 0,
                 };
                 cursor += 1 + operands;
@@ -204,6 +229,8 @@ impl Parser {
             uefi_parser_stage!("[UEFI] Parser::from_bytes after Arc::new");
             let mut parser = Parser {
                 buffer,
+                #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
+                rewind_overlay: None,
                 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
                 translated_strings: None,
                 #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
@@ -276,6 +303,20 @@ impl Parser {
         Ok(parser)
     }
 
+    /// Virtual instruction reads keep the original HCB and its absolute PCs intact.
+    #[cfg(not(feature = "old_school"))]
+    #[inline]
+    fn operand<const N: usize>(&self, offset: usize) -> Result<[u8; N]> {
+        #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
+        if let Some(plan) = &self.rewind_overlay {
+            if let Some(bytes) = plan.fetch(offset, N)? {
+                return Ok(bytes.try_into().unwrap());
+            }
+        }
+        self.buffer.get(offset..).and_then(|s|s.get(..N)).and_then(|s|s.try_into().ok())
+            .ok_or_else(||anyhow::anyhow!("offset out of bounds"))
+    }
+
     /// safely read a u8 from the buffer
     pub fn read_u8(&self, offset: usize) -> Result<u8> {
         #[cfg(feature = "old_school")]
@@ -284,10 +325,7 @@ impl Parser {
         }
         #[cfg(not(feature = "old_school"))]
         {
-            if offset >= self.buffer.len() {
-                return Err(anyhow::anyhow!("offset out of bounds"));
-            }
-            Ok(self.buffer[offset])
+            Ok(self.operand::<1>(offset)?[0])
         }
     }
 
@@ -299,13 +337,7 @@ impl Parser {
         }
         #[cfg(not(feature = "old_school"))]
         {
-            if offset + 1 >= self.buffer.len() {
-                return Err(anyhow::anyhow!("offset out of bounds"));
-            }
-            Ok(u16::from_le_bytes([
-                self.buffer[offset],
-                self.buffer[offset + 1],
-            ]))
+            Ok(u16::from_le_bytes(self.operand(offset)?))
         }
     }
 
@@ -317,15 +349,7 @@ impl Parser {
         }
         #[cfg(not(feature = "old_school"))]
         {
-            if offset + 3 >= self.buffer.len() {
-                return Err(anyhow::anyhow!("offset out of bounds"));
-            }
-            Ok(u32::from_le_bytes([
-                self.buffer[offset],
-                self.buffer[offset + 1],
-                self.buffer[offset + 2],
-                self.buffer[offset + 3],
-            ]))
+            Ok(u32::from_le_bytes(self.operand(offset)?))
         }
     }
 
@@ -337,10 +361,7 @@ impl Parser {
         }
         #[cfg(not(feature = "old_school"))]
         {
-            if offset >= self.buffer.len() {
-                return Err(anyhow::anyhow!("offset out of bounds"));
-            }
-            Ok(self.buffer[offset] as i8)
+            Ok(self.read_u8(offset)? as i8)
         }
     }
 
@@ -352,13 +373,7 @@ impl Parser {
         }
         #[cfg(not(feature = "old_school"))]
         {
-            if offset + 1 >= self.buffer.len() {
-                return Err(anyhow::anyhow!("offset out of bounds"));
-            }
-            Ok(i16::from_le_bytes([
-                self.buffer[offset],
-                self.buffer[offset + 1],
-            ]))
+            Ok(i16::from_le_bytes(self.operand(offset)?))
         }
     }
 
@@ -370,15 +385,7 @@ impl Parser {
         }
         #[cfg(not(feature = "old_school"))]
         {
-            if offset + 3 >= self.buffer.len() {
-                return Err(anyhow::anyhow!("offset out of bounds"));
-            }
-            Ok(i32::from_le_bytes([
-                self.buffer[offset],
-                self.buffer[offset + 1],
-                self.buffer[offset + 2],
-                self.buffer[offset + 3],
-            ]))
+            Ok(i32::from_le_bytes(self.operand(offset)?))
         }
     }
 

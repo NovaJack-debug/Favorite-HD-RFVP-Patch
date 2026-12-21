@@ -119,10 +119,11 @@ $start.WorkingDirectory=$Game
 $start.UseShellExecute=$false
 $start.RedirectStandardInput=$true
 $start.Arguments='--project-dir "'+$Game+'" --nls gbk --system-font --text-hidpi true'
-foreach($key in 'FAVORITE_HD_LANGUAGE_FILE','FAVORITE_HD_ENGLISH','FAVORITE_HD_FINALE','FAVORITE_HD_EH_MARKER','FVP_HCB_ROOT','FAVORITE_MEMORIA_EN'){
+foreach($key in 'FAVORITE_HD_LANGUAGE_FILE','FAVORITE_HD_ENGLISH','FAVORITE_HD_FINALE','FAVORITE_HD_EH_MARKER','FVP_HCB_ROOT','FAVORITE_MEMORIA_EN','FAVORITE_HD_STEAM_PORT','FAVORITE_HD_STEAM_EH'){
     $start.EnvironmentVariables.Remove($key)
 }
 $start.EnvironmentVariables['FAVORITE_HD_DIRECT']='1'
+$start.EnvironmentVariables.Remove('FAVORITE_HD_REWIND_PLAN')
 $start.EnvironmentVariables['FAVORITE_HD_STEAM_SAVE']=$save
 Set-MemoriaAssets $start $base
 if($base.HD){

@@ -1070,7 +1070,7 @@ impl Context {
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
     pub(crate) fn skip_hd_log_voice(&mut self) {
         // The original handler joins here after activating a history row.
-        self.cursor = crate::hd_rewind::game().map_or(0x8b252, |g| g.click + 0x32);
+        self.cursor = crate::hd_rewind::game().map_or(0x8b252, |g| g.join);
     }
 
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]

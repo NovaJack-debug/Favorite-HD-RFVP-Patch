@@ -14,19 +14,21 @@ struct LocalNames {
 impl LocalNames {
     fn resolve<'a>(&'a self, p: &'a str) -> (&'a StdDir, &'a str) {
         let key = p.to_ascii_lowercase();
+        let local = self.aliases.get(&key).map_or(p, String::as_str);
         if let Some((cache, keys)) = &self.originals {
-            if let Some(name) = keys.get(&key) {
+            if let Some(name) = keys.get(&key).or_else(||keys.get(local)) {
                 return (cache, name);
             }
         }
-        (&self.dir, self.aliases.get(&key).map_or(p, String::as_str))
+        (&self.dir, local)
     }
 }
 impl RfvpStorage for LocalNames {
     fn list(&self,p:&str)->RfvpResult<Vec<String>> {
         let mut list=self.dir.list(p).unwrap_or_default();
-        if p.eq_ignore_ascii_case("graph_bs") {
-            list.extend(self.aliases.keys().filter_map(|s|s.strip_prefix("graph_bs/").map(String::from)));
+        if p.eq_ignore_ascii_case("graph_bs") || p.eq_ignore_ascii_case("graph") {
+            let prefix = format!("{}/", p.to_ascii_lowercase());
+            list.extend(self.aliases.keys().filter_map(|s|s.strip_prefix(&prefix).map(String::from)));
         }
         if let Some((_, keys)) = &self.originals {
             let prefix = format!("{}/", p.to_ascii_lowercase());
@@ -84,24 +86,81 @@ fn original_keys(names: &str) -> Result<HashSet<String>> {
     Ok(keys)
 }
 
+pub(super) fn translated_script() -> bool {
+    matches!(env::var("FAVORITE_HD_STEAM_EH").as_deref(), Ok("cn" | "bili"))
+        || env::var_os("FAVORITE_HD_STEAM_PORT").is_some()
+}
+
+// Only the exact loose filenames from this edition may override the Steam base.
+// Other files in the downloaded folder (notably executables) are never mounted.
+const EH_BILI_FILES: &str = include_str!("eh_bili.csv");
+
+fn bili_files(root: &Path, aliases: &mut HashMap<String,String>) -> Result<(StdDir, HashSet<String>)> {
+    ensure!(root.is_absolute(), "missing absolute EH asset path");
+    let dir = StdDir::new(root);
+    let mut keys = HashSet::new();
+    for line in EH_BILI_FILES.lines().skip(1) {
+        let (path, _) = line.split_once(',').context("invalid EH manifest")?;
+        keys.insert(path.to_ascii_lowercase());
+    }
+    // This patch spells the Japanese system graphic using its GBK alias.
+    // A renamed copy is also valid. Prefer the patch over the stock graphic.
+    let encoded = "graph/x嬛巭";
+    let japanese = "graph/x禁止";
+    if dir.exists(encoded) {
+        aliases.insert(japanese.into(), encoded.into());
+    } else {
+        keys.remove(encoded);
+        keys.insert(japanese.into());
+        aliases.insert(encoded.into(), japanese.into());
+    }
+    Ok((dir,keys))
+}
+
 pub(super) fn mount_files(vfs: &mut Vfs, root: &Path, extra: bool) -> Result<()> {
     let dir=StdDir::new(root);
     let mut aliases=HashMap::new();
+    let bili = env::var("FAVORITE_HD_STEAM_EH").as_deref() == Ok("bili");
     let portraits = if extra {
         dir.list("graph_bs").map_err(|_|anyhow::anyhow!("missing graph_bs"))?
     } else {
         Vec::new()
     };
+    // A real filename wins over an inferred alias in a mixed installation.
+    let present: HashSet<_> = portraits.iter().filter(|_| bili)
+        .map(|name| format!("graph_bs/{}", name.to_ascii_lowercase())).collect();
     for filename in portraits {
         let (bytes,_,failed)=encoding_rs::SHIFT_JIS.encode(&filename);
-        if failed { continue; }
-        let alt=encoding_rs::GBK.decode(&bytes).0;
-        if alt!=filename {
+        if !failed {
+            let alt=encoding_rs::GBK.decode(&bytes).0;
+            if alt==filename { continue; }
             let key=format!("graph_bs/{}",alt.to_ascii_lowercase());
-            ensure!(aliases.insert(key,format!("graph_bs/{filename}")).is_none(),"ambiguous portrait alias");
+            if !present.contains(&key) {
+                ensure!(aliases.insert(key,format!("graph_bs/{filename}")).is_none(),"ambiguous portrait alias");
+            }
+        }
+        // Some users have already renamed their portraits with a separate
+        // compatibility utility. Resolve reversible aliases in either direction.
+        if bili {
+            let (gbk, _, failed) = encoding_rs::GBK.encode(&filename);
+            if failed { continue; }
+            let (jp, _, failed) = encoding_rs::SHIFT_JIS.decode(&gbk);
+            if failed || jp == filename || jp.contains(['/', '\\']) { continue; }
+            let key = format!("graph_bs/{}",jp.to_ascii_lowercase());
+            if !present.contains(&key) {
+                aliases.entry(key).or_insert_with(||format!("graph_bs/{filename}"));
+            }
         }
     }
-    let originals = if let Ok(names) = env::var("FAVORITE_MEMORIA_KEYS") {
+    let originals = if bili {
+        let patch = env::var_os("FAVORITE_HD_EH_PATCH").map(std::path::PathBuf::from);
+        Some(bili_files(patch.as_deref().unwrap_or(root), &mut aliases)?)
+    } else if translated_script() {
+        // Translated scripts can use both Japanese and Chinese byte sequences.
+        let (bytes, _, _) = encoding_rs::SHIFT_JIS.encode("graph/x禁止");
+        aliases.insert(encoding_rs::GBK.decode(&bytes).0.to_ascii_lowercase(), "graph/x禁止".into());
+        None
+    } else if let Ok(names) = env::var("FAVORITE_MEMORIA_KEYS") {
         let cache = env::var_os("FAVORITE_MEMORIA_BASE").context("missing Memoria cache")?;
         Some((StdDir::new(cache), original_keys(&names)?))
     } else {
@@ -133,6 +192,40 @@ pub(super) fn mount(vfs:&mut Vfs, pack:&Path)->Result<()> {
     ensure!(seen.len()==244,"incomplete overlay manifest");
     mount_album(vfs, pack)?;
     crate::script::parser::steam_memoria::install_extra_ui(Path::new(&cn))?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn bili_overlay_priority() -> Result<()> {
+    let temp = env::temp_dir().join(format!("rfvp-eh-files-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()));
+    let game = temp.join("game");
+    let patch = temp.join("EH-Bili");
+    fs::create_dir_all(game.join("graph"))?;
+    fs::create_dir_all(patch.join("graph"))?;
+    fs::write(game.join("graph/x禁止"), b"base")?;
+    fs::write(game.join("graph/other"), b"stock")?;
+    fs::write(patch.join("graph/other"), b"ignore me")?;
+    fs::write(patch.join("graph/x嬛巭"), b"patch")?;
+    fs::write(patch.join("graph/opt_parts"), b"ui")?;
+    for renamed in [false, true] {
+        if renamed {
+            fs::rename(patch.join("graph/x嬛巭"), patch.join("graph/x禁止"))?;
+        }
+        let mut aliases = HashMap::new();
+        let files = bili_files(&patch, &mut aliases)?;
+        assert_eq!(files.1.len(), 2191);
+        let mut vfs = Vfs::default();
+        vfs.set_loose_dir(Some(Arc::new(LocalNames {
+            dir: StdDir::new(&game), aliases, originals: Some(files),
+        })));
+        assert_eq!(vfs.read_file(r"GRAPH\OPT_PARTS")?, b"ui");
+        assert_eq!(vfs.read_file("graph/x禁止")?, b"patch");
+        assert_eq!(vfs.read_file("graph/x嬛巭")?, b"patch");
+        assert_eq!(vfs.read_file("graph/other")?, b"stock");
+    }
+    fs::remove_dir_all(temp)?;
     Ok(())
 }
 

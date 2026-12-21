@@ -10,6 +10,13 @@ FAVORITE 七款 HD 作品的 Windows x64 补丁。支持文字、立绘和 CG �
 
 [中文故障反馈](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/issues/new?template=bug.md) · [中文改进建议](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/issues/new?template=feature.md)
 
+| 所用版本 | 只需下载一个主包 | 解压后从这里开始 |
+| --- | --- | --- |
+| Steam《星空的记忆》本篇和 Eternal Heart | **Memoria-Steam** | 本篇双击 `Steam-Setup.cmd`，EH 双击 `Steam-EH.cmd` 查看启动选项 |
+| 七作常规版（含非 Steam 的星忆两作） | **Favorite-HD-RFVP** | 解压到对应游戏目录，双击 `Favorite-HD.exe` |
+
+两个包都有同名启动器，请分别解压。Steam 两作共用同一份 Memoria-Steam，分别在各自的游戏属性里设置启动选项。
+
 ### Steam《星空的记忆》本篇
 
 玩官中只需下载文件名含 **Memoria-Steam** 的 ZIP。无需七作主包、补全工具或第三方补丁。
@@ -22,6 +29,22 @@ FAVORITE 七款 HD 作品的 Windows x64 补丁。支持文字、立绘和 CG �
 
 **还要装 [B 站正月和小陨石Moon-Mare的补丁方案一](https://space.bilibili.com/350821240) 或 [GitHub（小黑盒冬日的旅人）的方案](https://github.com/Madao-1639/Hoshizora_no_Memoria_CN_HD_Port)** 请先在英文原版上运行一次新版设置，看到「英文原件缓存完整」后再装第三方补丁。仅解压不会缓存。已装第三方补丁请看 [安装顺序与原件恢复](docs/steam.md#与第三方补丁共存)。可选的 **Memoria-Extra-Tools** 使用独立目录和存档，入口为该包里的 `Setup.cmd`。
 
+### Steam《星空的记忆 Eternal Heart》FD（Memoria-Steam 合包）
+
+1.13 起使用与本篇相同的 **Memoria-Steam** 包。双击 **Steam-EH.cmd** 可显示包含实际路径的启动选项。Steam 英文原版、官方补丁英文版、0.1.1 汉化版和已覆盖安装的 B 站汉化版共用 `--steam-eh` 启动参数，按游戏目录内的脚本自动识别。
+
+要启动游戏目录中的版本，在 Steam 库右键 Eternal Heart → 属性 → 通用 → 启动选项，粘贴下方整行，替换双引号内的路径，保留 `%command%`。
+
+    "D:\Patches\Favorite-HD.exe" --steam-eh %command%
+
+**想保留英文原版，同时使用 B 站汉化包时**，把 Steam 合包解压到游戏目录外，在 `Favorite-HD.exe` 旁新建 `EH-Bili` 文件夹。将 B 站压缩包里的 `HoshimemoEH_HD.hcb`、`graph`、`graph_vis`、`graph_vis1`、`voice` 直接解压到这里。无需运行包内的 EXE。
+
+此时请将 Steam 启动选项改为下面这一行，路径同样换成自己的。
+
+    "D:\Patches\Favorite-HD.exe" --steam-eh-bili %command%
+
+改为 `--steam-eh` 即可使用游戏目录里的版本。详细步骤与存档位置见 [使用说明](使用说明.md)。
+
 ### 七作常规版
 
 1. 七作常规版下载 Favorite-HD-RFVP 主包。需要全解锁时再下载同版 Unlock 包。
@@ -33,9 +56,10 @@ FAVORITE 七款 HD 作品的 Windows x64 补丁。支持文字、立绘和 CG �
 ## 核心功能
 
 - **高清显示**　以 1920×1080 脚本坐标排版，在 3840×2160 画布上合成文字、立绘与 CG。最终输出取决于窗口和屏幕，例如 2560×1600 全屏的有效画面是 2560×1440。保留原图细节，低分辨率素材不会自动补绘。[查看像素对照](docs/technical/hd-display.md)
+- **五作简体中文界面**　五彩斑斓三部曲和星空的记忆本篇、Eternal Heart 常规版使用中文脚本时，自动汉化标题小字、Esc 菜单和快捷栏提示、设置及角色语音页、确认框、鉴赏入口与相应的立绘和音乐选项。[查看汉化项目](docs/technical/chinese-ui.md)
 - **阅读设置**　字号可在 60%～150% 之间调节，姓名、正文、LOG 联动。默认按背景亮度逐字调整阴影。
 - **官方立绘鉴赏**　可围绕指针缩放和旋转人物，拖动时保留背景与菜单位置。
-- **文本回跳**　点击 LOG 正文或从 F7 选择快照。手动档和两个 CONTINUE 槽位可分别保留历史。
+- **文本回跳**　点击 LOG 正文或按 F7 选择快照，手动档和两个 CONTINUE 槽位可分别保留历史。1.13 起优先动态定位指令，支持识别并跳过已验证的第三方回跳逻辑。[查看兼容机制](docs/technical/text-rewind.md)
 - **窗口与图标**　等比显示，过滤黑边输入，可从原游戏程序读取窗口图标。
 
 <!-- screenshots:start -->
@@ -89,9 +113,9 @@ FAVORITE 七款 HD 作品的 Windows x64 补丁。支持文字、立绘和 CG �
 
 ## 兼容与排查
 
-**测试版功能**　本分支支持单独使用匹配的汉化脚本，日文模式仍需原版 HCB。已发布版本的功能以对应发行说明为准。配套测试包可运行 `Start.cmd --check` 检查安装。[脚本名、日志和错误码](docs/troubleshooting/startup.md)
+**脚本与启动检查**　常规版可单独使用匹配的汉化脚本，日文模式仍需原版 HCB。运行 `Start.cmd --check` 可检查安装。[脚本名、日志和错误码](docs/troubleshooting/startup.md)
 
-《星空的记忆 Eternal Heart HD》Esc 菜单或退出确认框缺少动画时，请在 OPTION 右上角将「ウィンドウの表示エフェクト」改为「通常」。
+《星空的记忆 Eternal Heart HD》Esc 菜单或退出确认框缺少动画时，请在 OPTION 右上角将「ウィンドウの表示エフェクト」改为「通常」。中文界面对应「对话框特效 → 标准」。
 
 原版手动存档不能直接在 RFVP 读取。可用 [FVP 存档转换器 1.00](https://github.com/NovaJack-debug/FVP-Save-Bridge/releases/tag/1.00) 尝试恢复剧情，转换前请备份。已有原版通关进度时，可在首次启动前按[使用说明](使用说明.md#存档与卸载)导入全局进度。导入不会转换手动槽位或补建历史快照。原版和补丁各自保存进度。
 

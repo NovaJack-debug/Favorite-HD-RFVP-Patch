@@ -47,7 +47,19 @@ try{
     foreach($item in $files){Copy-Item -LiteralPath "$repo/$item" -Destination $engine}
     $profiles=@(Get-ChildItem -LiteralPath "$repo/profiles" -File -Filter '*.json')
     if($profiles.Count -ne 7){throw '作品配置数量错误。'}
-    foreach($profileData in $profiles){Copy-Item -LiteralPath $profileData.FullName -Destination "$engine/profiles"}
+    foreach($profileData in $profiles){
+        if($profileData.BaseName -eq 'HoshimemoEH_HD'){
+            # Keep both regular packages free of Steam-specific profiles.
+            $regular=[IO.File]::ReadAllText($profileData.FullName) | ConvertFrom-Json
+            foreach($key in @($regular.PSObject.Properties.Name -like 'Steam*')){$regular.PSObject.Properties.Remove($key)}
+            [IO.File]::WriteAllText("$engine/profiles/$($profileData.Name)",($regular | ConvertTo-Json -Depth 32),$utf8)
+        }else{Copy-Item -LiteralPath $profileData.FullName -Destination "$engine/profiles"}
+    }
+    # The offline protocol guide links this schema. Include it before hashing JSON files.
+    if(Test-Path -LiteralPath "$repo/docs/technical/rewind-v3.md"){
+        [void][IO.Directory]::CreateDirectory("$engine/docs/technical")
+        Copy-Item -LiteralPath "$repo/docs/technical/rewind-v3.schema.json" -Destination "$engine/docs/technical"
+    }
     $lines=Get-ChildItem -LiteralPath $engine -Recurse -File | Sort-Object FullName | ForEach-Object {
         $relative=$_.FullName.Substring($engine.Length+1).Replace('\','/')
         (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash+'  '+$relative

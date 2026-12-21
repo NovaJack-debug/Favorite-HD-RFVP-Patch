@@ -3,12 +3,19 @@
 $memoriaStock='9F25D1D2CE06337B08ED3F524A93DDCE61CAD47C59A38723A762071AEE3F872A'
 $memoriaAlternative='16B5D4F754B0A341B0445107F1935C87547B0F26339026408C3236C31C52ED95'
 
+$memoriaPortClean='6C9D8C50F2FA59DBFE9180528AA9E21BCCAC163979B99F7F5A8E86F1870FB98E'
 function Test-MemoriaPort([string]$Path){
     if(![IO.File]::Exists($Path)){return $false}
-    return (Get-FileHash -LiteralPath $Path).Hash -in @(
-        '6C9D8C50F2FA59DBFE9180528AA9E21BCCAC163979B99F7F5A8E86F1870FB98E',
+    $length=(Get-Item -LiteralPath $Path).Length
+    if($length -lt 4787586 -or $length -gt (4787586+65536)){return $false}
+    if((Get-FileHash -LiteralPath $Path).Hash -in @(
+        $memoriaPortClean,
         '83A7AA84503E07148F0A445C76F88D9B3243332B1E99A9F17BBAC4C0E30F9B56'
-    )
+    )){return $true}
+    if($length -eq 4787586 -or ![IO.File]::Exists("$PSScriptRoot/Prepare-Rewind.ps1")){return $false}
+    Test-FavoriteFiles $PSScriptRoot @('FVP-Player.exe','Prepare-Rewind.ps1','Legacy-Rewind.json')
+    $probe=& "$PSScriptRoot/Prepare-Rewind.ps1" ([IO.File]::ReadAllBytes($Path)) -ScriptPath $Path -PlanOnly
+    return $probe.Original -eq $memoriaPortClean
 }
 
 function Resolve-MemoriaBase {
@@ -72,7 +79,7 @@ function Resolve-MemoriaBase {
     }
     $notes=@()
     if($alternative){$notes+='已识别方案一。'}
-    if($port){$notes+='已识别 HD Port 0.1.2，RFVP 忽略 scn.hcb。'}
+    if($port){$notes+='已识别 HD Port 0.1.2。'}
     if(!$hd){$notes+='缺少英文原件，当前仅支持中文。'}
     if(($alternative -or $port -or $assets.AlternativeVis) -and $assets.Missing){$notes+="缺少 $($assets.Missing) 项原版界面文件，部分界面沿用第三方版本，布局和语言切换可能不完整。"}
     if($assets.MissingVis){$notes+='方案一资源缺少 KOMOMO_e02c，请用英文 HD 备份补齐原版资源。'}

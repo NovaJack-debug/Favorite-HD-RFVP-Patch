@@ -6,6 +6,9 @@ use std::sync::OnceLock;
 #[path = "steam_options.rs"]
 mod options;
 
+#[path = "classic_ui.rs"]
+pub(super) mod classic;
+
 pub(crate) fn refresh(game: &mut crate::subsystem::world::GameData) {
     // Reload only visible UI resources through their normal graph loader.
     // Graph IDs, source rectangles, script state and input remain untouched.
@@ -100,14 +103,33 @@ impl Canvas<'_> {
 
 pub(super) fn localize(name: &str, width: u16, height: u16, pixels: &mut [u8]) {
     let chinese = crate::script::parser::steam_memoria::chinese();
-    if !chinese && std::env::var_os("FAVORITE_HD_STEAM_SAVE").is_none() { return; }
+    // The HD Port and EH translations already ship Chinese controls.
+    if std::env::var_os("FAVORITE_HD_STEAM_PORT").is_some() { return; }
+    let eh = match std::env::var("FAVORITE_HD_STEAM_EH").as_deref() {
+        Ok("cn" | "bili") => return,
+        Ok("patched" | "1") => true,
+        _ => false,
+    };
+    if !eh && !chinese && std::env::var_os("FAVORITE_HD_STEAM_SAVE").is_none() { return; }
     let key = name.replace('\\', "/").to_ascii_lowercase();
     let Some(id) = key.trim_start_matches("./").strip_prefix("graph/") else { return };
     if !is_ui(id) { return; }
     if !chinese && !matches!(id, "opt_sheet1" | "opt_parts") { return; }
-    let Some(font) = face() else { return };
+    let font = if eh {
+        static LATIN: OnceLock<Option<Font>> = OnceLock::new();
+        LATIN.get_or_init(|| {
+            let dir = std::path::PathBuf::from(std::env::var_os("WINDIR")?).join("Fonts");
+            ["segoeui.ttf", "arial.ttf"].iter()
+                .find_map(|name| Font::from_vec(std::fs::read(dir.join(name)).ok()?).ok())
+        }).as_ref().or_else(face)
+    } else { face() };
+    let Some(font) = font else { return };
     let (w,h) = (width as i32, height as i32);
     let mut c = Canvas { pixels, w, h, font };
+    if eh {
+        options::eh_font_controls(&mut c,id);
+        return;
+    }
     if id.starts_with("opt_") {
         if chinese { options::draw(&mut c,id); }
         else { options::english_font_controls(&mut c,id); }

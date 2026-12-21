@@ -133,7 +133,9 @@ pub fn desktop_vfs(
     let dir = crate::host_api::std_fs::StdDir::new(app_base_path().get_path().clone());
     let mut vfs = crate::subsystem::resources::vfs::Vfs::from_dir(nls, std::sync::Arc::new(dir))?;
     #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
-    if env::var_os("FAVORITE_HD_STEAM_SAVE").is_some() {
+    if memoria_extra::translated_script() {
+        memoria_extra::mount_files(&mut vfs, app_base_path().get_path(), true)?;
+    } else if env::var_os("FAVORITE_HD_STEAM_SAVE").is_some() {
         let pack = env::var_os("FAVORITE_MEMORIA_OVERLAY");
         if pack.is_some() || env::var_os("FAVORITE_MEMORIA_KEYS").is_some() {
             memoria_extra::mount_files(&mut vfs, app_base_path().get_path(), pack.is_some())?;
@@ -162,7 +164,17 @@ pub fn desktop_save_root() -> PathBuf {
     }
     let root = app_base_path().get_path().clone();
     if env::var_os("FAVORITE_HD_DIRECT").is_some() {
-        root.join("Favorite-HD-Data")
+        let data = root.join("Favorite-HD-Data");
+        if env::var_os("FAVORITE_HD_STEAM_PORT").is_some() {
+            return data.join("Steam-715580-Port");
+        }
+        match env::var("FAVORITE_HD_STEAM_EH").as_deref() {
+            Ok("bili") => data.join("Steam-2138000-Bili"),
+            Ok("cn") => data.join("Steam-2138000-CN"),
+            Ok("patched") => data.join("Steam-2138000-Patched"),
+            Ok("1") => data.join("Steam-2138000"),
+            _ => data,
+        }
     } else {
         root
     }

@@ -2343,11 +2343,11 @@ impl AppBuilder {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn with_vfs(mut self, nls: Nls) -> anyhow::Result<Self> {
         self.world.vfs = crate::utils::file::desktop_vfs(nls)?;
+        // Movie geometry is independent of whether this HCB supports rewind.
+        #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
+        self.world.video_manager.set_scene_size(self.parser.get_screen_size());
         #[cfg(all(windows, not(feature = "no_std"), feature = "gpu-render"))]
         if crate::hd_rewind::detect(&self.parser) {
-            // Movie sprites use script coordinates. Only the final viewport scales to the window.
-            #[cfg(not(feature = "old_school"))]
-            self.world.video_manager.set_scene_size(self.parser.get_screen_size());
             self.world.save_manager.hd_text_jump = true;
             self.world.save_manager.history_dir = Some(crate::utils::file::desktop_save_root().join("rewind-history"));
         }

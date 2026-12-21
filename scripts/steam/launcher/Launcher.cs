@@ -25,9 +25,12 @@ internal static class Launcher
                 throw new InvalidOperationException("[E304] 启动器与补丁版本不一致。请重新解压完整主包。");
             string directory = Path.Combine(root, ".");
             bool setup = args.Length > 0 && args[0] == "--steam-setup";
+            bool port = args.Length > 0 && args[0] == "--steam-port";
+            bool detachedEH = args.Length > 0 && args[0] == "--steam-eh-bili";
+            bool steamEH = detachedEH || (args.Length > 0 && args[0] == "--steam-eh");
             // Steam expands %command% to its original game command. Only use
             // the path to locate the game. Never execute or relay its arguments.
-            int index = setup ? 1 : 0;
+            int index = (setup || port || steamEH) ? 1 : 0;
             string game = args.Length > index ? args[index] : null;
             if (setup && String.IsNullOrWhiteSpace(game) &&
                 (!File.Exists(Path.Combine(root, "Hoshimemo_HD.hcb")) ||
@@ -43,7 +46,19 @@ internal static class Launcher
                     game = picker.FileName;
                 }
             }
-            if (!String.IsNullOrWhiteSpace(game) && (setup || Path.IsPathRooted(game)))
+            if (steamEH)
+            {
+                if (!String.IsNullOrWhiteSpace(game))
+                {
+                    if (!Path.IsPathRooted(game) || !File.Exists(game) ||
+                        !String.Equals(Path.GetFileName(game), "HoshimemoEH_HD.exe", StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("[E214] 请选择 Steam 版 EH 的 HoshimemoEH_HD.exe。");
+                    directory = Path.GetDirectoryName(Path.GetFullPath(game));
+                }
+                if (!File.Exists(Path.Combine(directory, "HoshimemoEH_HD.hcb")))
+                    throw new InvalidOperationException("[E214] 未找到 Steam EH 脚本。请按 Steam-EH.cmd 的提示设置启动选项。");
+            }
+            else if (!String.IsNullOrWhiteSpace(game) && (setup || Path.IsPathRooted(game)))
             {
                 string exe = Path.GetFileName(game);
                 if ((!String.Equals(exe, "Memoria.exe", StringComparison.OrdinalIgnoreCase) &&
@@ -57,8 +72,12 @@ internal static class Launcher
             string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
             var start = new ProcessStartInfo(powershell,
                 "-NoProfile -STA -ExecutionPolicy Bypass -File \"" + script + "\" \"" + directory + "\" -Gui" +
-                (setup ? " -SteamSetup" : ""));
+                (setup ? " -SteamSetup" : port ? " -SteamPort" :
+                 detachedEH ? " -SteamEHBili" : steamEH ? " -SteamEH" : ""));
             start.UseShellExecute = false;
+            // Avoid loading PowerShell 7 modules in Windows PowerShell 5.1.
+            start.EnvironmentVariables["PSModulePath"] =
+                Path.Combine(Path.GetDirectoryName(powershell), "Modules");
             start.CreateNoWindow = true;
             start.RedirectStandardError = true;
             start.StandardErrorEncoding = Encoding.UTF8;

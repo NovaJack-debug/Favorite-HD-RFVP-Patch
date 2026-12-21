@@ -1,5 +1,41 @@
 # 更新日志
 
+## 1.13 更新 · 2026-12-21
+
+### 先选对安装包
+
+| 要玩的版本 | 下载文件 |
+| --- | --- |
+| 七作常规版（含非 Steam 的星忆两作） | `Favorite-HD-RFVP-1.13-Windows-x64.zip` |
+| Steam《星空的记忆》本篇和 Eternal Heart | `Favorite-HD-Memoria-Steam-1.13-Windows-x64.zip`，本篇双击 `Steam-Setup.cmd`，EH 双击 `Steam-EH.cmd` |
+| 七作常规版可选全解锁 | `Favorite-HD-Unlock-7-1.13.zip` |
+| Steam 本篇独立工具 | `Favorite-HD-Memoria-Extra-Tools-1.13.zip`，按包内说明使用 |
+
+两个主包请分开解压。升级时先退出游戏，完整替换对应包的启动器、命令文件和 Favorite-HD 文件夹，保留 Favorite-HD-Data 中的存档、设置、缓存和回跳历史。发行包不含游戏资源和第三方汉化脚本。
+
+### 五彩斑斓三部曲与星空的记忆两作新增简体中文界面
+
+《五彩斑斓的世界 HD》《五彩斑斓的曙光 HD》《你朱眸里的五彩世界 HD》《星空的记忆 HD》《星空的记忆 Eternal Heart HD》常规版使用配套中文脚本启动时自动启用。可搭配《星空のメモリアHD & いろとりどりのセカイHD 中文化補丁 2.2》。界面用语参考《星辰恋曲的白色永恒》和 Steam 星忆本篇官中。剧情文本沿用玩家安装的汉化。
+
+- 标题菜单保留英文主标题，悬停时下方显示「继续游戏」等简体中文说明。Esc 菜单及快捷栏的存读档、隐藏对话框、语音重播、历史、自动播放与快进等提示同步汉化。
+- 设置首页包括系统、声音、文字、演出四栏，另有角色语音页、字体选择和帮助说明。退出游戏、返回标题、覆盖或删除存档、快速读档、恢复默认设置和返回上一个选项等确认窗口也已汉化。
+- ALBUM 内的 CG、场景回忆、影片、音乐、立绘鉴赏及 BACK「返回标题」使用简体中文。补齐立绘分类、服装和音乐版本按钮。各作沿用原有入口，EH 不新增立绘鉴赏按钮，未解锁项保留问号。
+
+### Steam 星空的记忆 Eternal Heart
+
+支持 App 2138000 英文原版、官方补丁英文版、官方补丁加 `HoshiMemo_EH_Translation_Patch 0.1.1` 和 B 站版汉化。两作只需解压一份 Memoria-Steam 合包。双击 `Steam-EH.cmd` 可取得带实际路径的命令。在 EH 的「属性 → 通用 → 启动选项」粘贴下面一整行，替换引号内的路径，保留 `%command%`。
+
+    "D:\Patches\Favorite-HD.exe" --steam-eh %command%
+
+已覆盖安装的版本自动识别。想保留英文原版时，可把 B 站汉化文件放在启动器旁的 `EH-Bili`，将参数改为 `--steam-eh-bili`。四个版本分别保存进度。0.1.1 普通脚本与其可选回跳脚本共用中文存档，均由 RFVP 处理回跳。
+
+### RFVP 回跳动态定位
+
+- 引擎按 HCB 指令关系定位对白、等待、历史写入、快进、LOG 点击和语音处理。动态定位失败时再校验 11 套已知布局。若只能确认快照位置，仍可按 F7 回跳。无法确认快照位置时关闭回跳。
+- 遇到内置第三方回跳的脚本，依次验证兼容说明、动态分析结果和已知版本。新增 `rfvp-rewind/3`，兼容前两版及无说明文件的脚本。通过验证后由虚拟机跳过重复逻辑，原 HCB 保持不变。可疑改动无法验证时提示 E207。
+
+[安装与存档说明](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/blob/1.13/使用说明.md) · [汉化范围](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/blob/1.13/docs/technical/chinese-ui.md) · [Steam 本篇](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/blob/1.13/docs/steam.md) · [回跳原理与诊断](https://github.com/NovaJack-debug/Favorite-HD-RFVP-Patch/blob/1.13/docs/technical/text-rewind.md)
+
 ## 1.12 更新
 
 ### Steam《星空的记忆》本篇

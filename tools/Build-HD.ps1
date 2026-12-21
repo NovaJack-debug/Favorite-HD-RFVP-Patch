@@ -53,11 +53,15 @@ try{
                 $mapRoot=[IO.Path]::GetTempPath().TrimEnd('\')
             }
             $env:CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$mapRoot=rfvp"+[char]31+"--remap-path-prefix=$cargoHome=cargo"
+            # Generated bindings can embed OUT_DIR even when sources are remapped.
+            if($env:CARGO_TARGET_DIR -and [IO.Path]::IsPathRooted($env:CARGO_TARGET_DIR)){
+                $env:CARGO_ENCODED_RUSTFLAGS+=[char]31+"--remap-path-prefix=$env:CARGO_TARGET_DIR=target"+[char]31+"--remap-path-prefix=$([IO.Path]::GetFullPath($env:CARGO_TARGET_DIR))=target"
+            }
         }
         if($Test){
             $env:RUST_MIN_STACK='33554432'
             Write-Host "Testing VM with in-memory audio"
-            cargo test @common --lib 'vm_runner::tests' -- --test-threads=1 --nocapture
+            cargo test @common --lib -- 'vm_runner::tests' 'hd_rewind::' 'memoria_extra::bili_overlay_priority' --test-threads=1 --nocapture
             if($LASTEXITCODE){throw 'VM 回归测试失败。'}
         }
         Write-Host "Building Windows player with desktop audio"
