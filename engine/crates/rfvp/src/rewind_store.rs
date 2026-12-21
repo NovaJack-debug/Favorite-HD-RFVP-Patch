@@ -21,7 +21,7 @@ unsafe extern "system" {
     fn CryptHashCertificate2(algorithm: *const u16, flags: u32, reserved: *mut std::ffi::c_void,
         input: *const u8, len: u32, output: *mut u8, size: *mut u32) -> i32;
 }
-fn digest(bytes: &[u8]) -> Result<Hash> {
+pub(crate) fn digest(bytes: &[u8]) -> Result<Hash> {
     const SHA256: &[u16] = &[83, 72, 65, 50, 53, 54, 0];
     let mut hash = [0; 32];
     let mut size = 32;

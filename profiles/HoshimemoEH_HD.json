@@ -6,6 +6,63 @@
   "Exe": "HoshimemoEH_HD.exe",
   "First": 1613,
   "Count": 1837,
+  "SteamEnglish": {
+    "Build": 18442878,
+    "SHA256": "21E1EFD5CA2D2584DB56D48CBC82CF6E76618F085794046DEE6CF051EC63A211",
+    "First": 1616,
+    "Menu": { "Exit": 272260, "Current": 577892, "List": 591035, "FontPage": 588402, "FontWidth": 591147 },
+    "Gallery": { "Kind": "EH", "Entry": 537766, "Signature": 537748, "Target": 576036 }
+  },
+  "SteamEnglishPatched": {
+    "Build": "18442878 + official patch",
+    "SHA256": "8B176BD92C0903FFFFC93D04734A2BF4028D2561B4D4BDF9B3F1278BEF02812E",
+    "First": 1616,
+    "Menu": { "Exit": 272260, "Current": 579666, "List": 592809, "FontPage": 590176, "FontWidth": 592921 },
+    "Gallery": { "Kind": "EH", "Entry": 539540, "Signature": 539522, "Target": 577810 },
+    "Assets": {
+      "graph_vis.bin": 1878978689,
+      "graph_vis1.bin": 458351187,
+      "voice.bin": 412911799,
+      "graph/a_top_p1": 106564,
+      "graph/a_mem_cp1": 501694,
+      "graph/a_mem_cp2": 732993,
+      "graph/a_mem_cp3": 355559,
+      "graph/a_mem_cp4": 480694,
+      "graph/a_mem_cp5": 340294,
+      "graph/a_mem_cp6": 369228,
+      "graph/a_mem_cp7": 368770,
+      "graph/a_mem_p2": 54517,
+      "graph/a_mem_s1": 3139987,
+      "graph/a_mas_p": 601229,
+      "graph/a_mas_p1": 601229,
+      "graph/a_cg_cp1": 1912387,
+      "graph/a_cg_cp2": 1991049,
+      "graph/a_cg_cp3": 2204630,
+      "graph/opt_parts": 154115
+    }
+  },
+  "SteamChinese": {
+    "Build": "0.1.1",
+    "Size": 1844086,
+    "SHA256": "86AA7E7D30B083114D88CF5599677384065B32711BB6BC92870D1C6374CB680E",
+    "OptionalSHA256": "BE7435F3C2706CBFDB6B9929F6404675E7EBC5AACE5E6D2A64996F4974DAAEA6",
+    "Menu": { "Exit": 272663, "Current": 579859, "List": 593034, "FontPage": 590401, "FontWidth": 593146 },
+    "Assets": {
+      "graph/a_top_p1": 157539,
+      "graph/a_mas_p1": 595595,
+      "graph/opt_parts": 161578,
+      "graph/opt_sheet1": 2754217,
+      "graph/opt_sheet2": 2753794,
+      "graph/title_start2": 14864,
+      "graph/x禁止": 2856
+    }
+  },
+  "SteamBili": {
+    "Build": "Bilibili",
+    "Size": 1723337,
+    "SHA256": "3F4B8CA1BAAA597830BC2CBECFE5EAF4E22D2CD80BA31E695DFADDEBA4E301B5",
+    "Files": 2191
+  },
   "Packs": [
     "graph",
     "graph_bg",

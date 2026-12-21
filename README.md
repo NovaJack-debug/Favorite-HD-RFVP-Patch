@@ -14,7 +14,7 @@
 
 主要入口为 hd_rewind.rs、rewind.rs、rewind_archive.rs、rewind_store.rs、rewind_picker.rs 和 subsystem/save_state.rs。
 
-先定位 LOG 命中、提交和等待指令，再连接快照捕获与恢复。保留 RFVJ、RFJ2 和旧存档读取路径。
+1.13 起先按指令关系定位对白、等待、历史写入与 LOG 点击，再核对已知布局。支持验证第三版兼容说明并在 VM 内跳过重复的回跳代码。详见[回跳机制](docs/technical/text-rewind.md)。保留 RFVJ、RFJ2 和旧存档读取路径。
 
 只可回到已捕获且尚未回收的记录。不会为导入的原版进度自动补建历史。
 

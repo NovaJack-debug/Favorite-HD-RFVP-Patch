@@ -113,6 +113,7 @@ pub(crate) struct History {
 mod archive;
 #[path = "rewind_store.rs"]
 mod store;
+pub(crate) use store::digest;
 
 // A voice may outlive its line. Only replay it when it belongs to the
 // target row. HD scripts pad numeric voice filenames to different widths.
@@ -137,19 +138,19 @@ fn hit(game: &GameData, prim: i32) -> bool {
     game.motion_manager.prim_hit(prim, true, input.get_cursor_in(), input.get_cursor_x(), input.get_cursor_y())
 }
 
-// 1327 maps the five visible rows to scrolling display slots. The megaphone
+// The parsed slot table maps the five visible rows to scrolling display slots. The megaphone
 // and character sprites follow the slot, while the sheet follows the row.
 fn voice_row(game: &GameData) -> Option<u32> {
     let globals = GLOBAL.lock().unwrap();
-    (0..5).find(|&row| table_value(&globals, crate::hd_rewind::game().map_or(1327, |g| g.selected+11), row)
+    (0..5).find(|&row| table_value(&globals, crate::hd_rewind::game().map_or(1327, |g| g.slots), row)
         .filter(|slot| (0..=5).contains(slot))
         .is_some_and(|slot| [2510 + slot, 2551 + slot].into_iter().any(|id| { let visible = game.motion_manager.prim_manager.get_prim(id as i16).get_draw_flag(); visible && hit(game, id) })))
 }
 
 fn dialogue_age(row: u32) -> Option<usize> {
     let globals = GLOBAL.lock().unwrap();
-    let slot = u32::try_from(table_value(&globals, crate::hd_rewind::game().map_or(1327, |g| g.selected+11), row)?).ok()?;
-    usize::try_from(table_value(&globals, crate::hd_rewind::game().map_or(1324, |g| g.selected+8), slot)?).ok()
+    let slot = u32::try_from(table_value(&globals, crate::hd_rewind::game().map_or(1327, |g| g.slots), row)?).ok()?;
+    usize::try_from(table_value(&globals, crate::hd_rewind::game().map_or(1324, |g| g.ages), slot)?).ok()
 }
 impl History {
     fn record(&mut self, bytes: Vec<u8>, label: String) -> Result<()> {
@@ -241,8 +242,9 @@ impl History {
                 self.refresh_menu(game);
                 return Ok(false);
             }
+            else if g.click == 0 {return Ok(false)}
             else if pc == g.click { 0x8b231 }
-            else if pc >= g.first && pc <= g.first+160 && (pc-g.first)%40==0 { 0x8af07+pc-g.first }
+            else if let Some(row) = g.hits.iter().position(|&hit|hit==pc) { 0x8af07+row*40 }
             else {return Ok(false)}
         } else {pc};
         match event {
@@ -522,7 +524,10 @@ mod tests {
         use crate::script::parser::{Nls, Parser};
         use crate::subsystem::resources::input_manager::KeyCode;
         let Ok(path) = std::env::var("FVP_TEST_HD_HCB") else { return };
-        assert!(crate::hd_rewind::detect(&Parser::new(path, Nls::GBK).unwrap()));
+        let mut parser = Parser::new(path, Nls::GBK).unwrap();
+        #[cfg(not(feature = "old_school"))]
+        parser.test_rewind_overlay();
+        assert!(crate::hd_rewind::detect(&parser));
         let profile = crate::hd_rewind::game().unwrap();
         let mut tm = ThreadManager::new();
         let mut game = GameData::default();
@@ -578,7 +583,7 @@ mod tests {
         {
             let mut globals = GLOBAL.lock().unwrap();
             globals.set(profile.selected, Variant::Int(2));
-            for (id, key, value) in [(profile.selected+11, 1, 4), (profile.selected+8, 4, 0)] {
+            for (id, key, value) in [(profile.slots, 1, 4), (profile.ages, 4, 0)] {
                 let mut table = Table::new();
                 table.insert(key, Variant::Int(value));
                 globals.set(id, Variant::Table(table));
