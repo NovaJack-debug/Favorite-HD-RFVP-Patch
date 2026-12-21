@@ -138,27 +138,38 @@ pub(super) fn sheet(c: &mut Canvas<'_>, g: Game, main: bool) {
     }
 }
 
-fn stars(c: &mut Canvas<'_>, g: Game) {
+fn button(c: &mut Canvas<'_>, x: i32, y: i32, w: i32, state: i32, text: &str) {
+    let m = if y == 0 { 16 } else { 9 };
+    let p = ((y + 1) * c.w + x + w / 2) as usize * 4;
+    let bg = c.pixels[p..p + 4].try_into().unwrap();
+    c.fill_rect(x + m, y + 3, w - 2 * m, 24, bg);
+    c.button_text(
+        text,
+        x + w / 2,
+        y + 15,
+        w - 2 * m - 2,
+        22.,
+        state != 0,
+        WHITE,
+    );
+}
+
+pub(super) fn interface_tab(c: &mut Canvas<'_>, g: Game, text: &str) {
+    let width = c.w / 3;
+    for state in 0..3 {
+        let x = state * width;
+        if g.stars() {
+            button(c, x, 0, width, state, text);
+        } else {
+            diamond(c, g, x, 0, width, state, text);
+        }
+    }
+}
+
+fn stars(c: &mut Canvas<'_>, _g: Game) {
     if c.w != 1500 || !matches!(c.h, 855 | 885) {
         return;
     }
-    let button = |c: &mut Canvas<'_>, x: i32, y: i32, w: i32, state: i32, text: &str| {
-        let m = if y == 0 { 16 } else { 9 };
-        let p = ((y + 1) * c.w + x + w / 2) as usize * 4;
-        let bg = c.pixels[p..p + 4].try_into().unwrap();
-        c.fill_rect(x + m, y + 3, w - 2 * m, 24, bg);
-        let (size, _) = c.fit(text, w - 2 * m - 2, 21.);
-        c.label(
-            text,
-            x + w / 2,
-            y + 15,
-            size,
-            0,
-            if state == 0 { WHITE } else { g.dark() },
-            DARK,
-            0,
-        );
-    };
     for (y, start, w, labels) in [
         (0, 0, 135, "常规设置"),
         (0, 405, 225, "角色语音设置"),
@@ -213,16 +224,14 @@ fn diamond(c: &mut Canvas<'_>, g: Game, x: i32, y: i32, w: i32, state: i32, s: &
             c.pixels.copy_within(src..src + 4, dst);
         }
     }
-    let (size, _) = c.fit(s, w - 2 * margin - 2, if top { 20. } else { 21. });
-    c.label(
+    c.button_text(
         s,
         x + w / 2,
         y + center,
-        size,
-        0,
+        w - 2 * margin - 2,
+        if top { 20. } else { 21. },
+        false,
         if state == 2 { g.dark() } else { WHITE },
-        DARK,
-        0,
     );
 }
 
@@ -459,7 +468,8 @@ fn portraits(c: &mut Canvas<'_>, g: Game, id: &str) {
             for (dx, y) in [(0, 260), (150, 260), (0, 550)] {
                 let x = i as i32 * 300 + dx;
                 c.repeat_column(x + 5, y + 2, 140, 26, x + 5);
-                c.label(s, x + 75, y + 15, 21., 0, g.dark(), WHITE, 0);
+                let (px, _) = c.fit_box(s, 138, 24, 21., 0);
+                c.label(s, x + 75, y + 15, px, 0, g.dark(), WHITE, 0);
             }
         }
         return;
@@ -577,9 +587,11 @@ fn portraits(c: &mut Canvas<'_>, g: Game, id: &str) {
                 let [r, green, b] = g.dark();
                 let h = if tall { 38 } else { 21 };
                 c.fill_rect(x + 1, bottom - h, w - 2, h, [b, green, r, 255]);
-                c.label(s, x + w / 2, bottom - h + 10, 19., 0, WHITE, DARK, 0);
+                let (px, _) = c.fit_box(s, w - 4, 18, 19., 0);
+                c.label(s, x + w / 2, bottom - h + 10, px, 0, WHITE, DARK, 0);
                 if tall {
-                    c.label("男女", x + w / 2, bottom - 9, 18., 0, WHITE, DARK, 0);
+                    let (px, _) = c.fit_box("男女", w - 4, 17, 18., 0);
+                    c.label("男女", x + w / 2, bottom - 9, px, 0, WHITE, DARK, 0);
                 }
             }
         }

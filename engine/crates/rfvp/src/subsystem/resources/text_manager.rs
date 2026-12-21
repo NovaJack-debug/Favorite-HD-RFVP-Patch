@@ -322,7 +322,7 @@ impl LoadedFont {
     }
 }
 
-struct FontFallbackSet {
+pub(crate) struct FontFallbackSet {
     primary: Font,
     preferred_cjk: Vec<Font>,
     fallbacks: Vec<Font>,
@@ -337,11 +337,11 @@ impl FontFallbackSet {
         }
     }
 
-    fn primary(&self) -> &Font {
+    pub(crate) fn primary(&self) -> &Font {
         &self.primary
     }
 
-    fn for_char(&self, ch: char) -> &Font {
+    pub(crate) fn for_char(&self, ch: char) -> &Font {
         // The original engine selects one HFONT for the text style and asks GDI
         // to rasterize every glyph with that face. Therefore the selected primary
         // face must win whenever it actually contains the glyph. A packaged CJK
@@ -1018,7 +1018,7 @@ impl FontEnumerator {
         }
     }
 
-    fn get_font_fallback_set(&self, id: i32) -> FontFallbackSet {
+    pub(crate) fn get_font_fallback_set(&self, id: i32) -> FontFallbackSet {
         let primary = self.get_font(id);
         let prefer_game_cjk = if self.is_font_forced() {
             // The forced font is already the primary; do not re-order CJK
@@ -1062,6 +1062,15 @@ impl FontEnumerator {
         fallbacks.push(self.sys_ms_mincho.clone());
         fallbacks.push(self.sys_ms_pgothic.clone());
         fallbacks.push(self.sys_ms_pmincho.clone());
+        // A direct launch may not have the launcher's system-font manifest.
+        // Keep the native text preview legible without adding entries to the
+        // game's picker (font indices can be stored in existing saves).
+        #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+        if self.fonts.is_empty() && super::texture::steam_ui::prefs::enabled() {
+            if let Some(f) = super::texture::steam_ui::face() {
+                fallbacks.push(f.clone());
+            }
+        }
         FontFallbackSet::new(primary, preferred_cjk, fallbacks)
     }
 
@@ -1194,7 +1203,7 @@ impl FontEnumerator {
             .clone()
     }
 
-    fn get_font_fallback_set(&self, id: i32) -> FontFallbackSet {
+    pub(crate) fn get_font_fallback_set(&self, id: i32) -> FontFallbackSet {
         FontFallbackSet::new(self.get_font(id), Vec::new(), Vec::new())
     }
 

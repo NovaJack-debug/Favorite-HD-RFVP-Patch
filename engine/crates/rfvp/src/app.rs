@@ -446,7 +446,15 @@ impl App {
                         }
 
                         // Run the script VM before rendering so scene changes become visible immediately.
-                        let _rep = self.vm_worker.send_frame_ms_sync(frame_ms);
+                        // Keep the settings script from responding to hover and
+                        // wheel input behind the independent interface page.
+                        #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+                        let interface_open = self.prim_renderer.ui_tab.is_open();
+                        #[cfg(not(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school"))))]
+                        let interface_open = false;
+                        if !interface_open {
+                            let _rep = self.vm_worker.send_frame_ms_sync(frame_ms);
+                        }
 
                         // Match the original engine: script contexts run before text and motion updates.
                         self.finish_frame();
@@ -490,7 +498,7 @@ impl App {
                                     #[cfg(all(not(feature = "no_std"), feature = "gpu-render", not(feature = "old_school")))]
                                     if matches!(event.physical_key,PhysicalKey::Code(KeyCode::KeyL)) {
                                         if let Some(label) = crate::script::parser::steam_memoria::toggle() {
-                                            crate::subsystem::resources::texture::steam_ui::refresh(&mut gd_write(&self.game_data));
+                                            self.prim_renderer.ui_tab.language_changed(&mut gd_write(&self.game_data));
                                             self.window().request_redraw();
                                             self.window().set_title(&format!("{}  ·  {}",self.title,label));
                                             return;
@@ -603,9 +611,17 @@ impl App {
                             update_input_events(event, &mut **gd, surface, self.virtual_size);
                         }
                         let input = &gd.inputs_manager;
-                        let consumed = self.prim_renderer.portrait_view.handle_input(
+                        #[cfg(not(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school"))))]
+                        let consumed = false;
+                        #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+                        let consumed = self.prim_renderer.ui_tab.handle_input(
                             event,
-                            (input.get_cursor_x(), input.get_cursor_y()),
+                            input.display_cursor(),
+                            input.get_cursor_in(),
+                        );
+                        let consumed = consumed || self.prim_renderer.portrait_view.handle_input(
+                            event,
+                            input.display_cursor(),
                             input.get_cursor_in(),
                         );
                         if !consumed && !cursor_move {
@@ -978,7 +994,10 @@ impl App {
             let frame = gd.update_cursor();
             let cursor_kind = *gd.window_ref().new_cursor();
             let visible = gd.window_ref().new_cursor_visible();
-            let pos = gd.window_ref().new_cursor_pos();
+            let pos = gd.window_ref().new_cursor_pos().map(|(x, y)| {
+                let display_x = gd.inputs_manager.cursor_x_map.map_or(x, |map| map(x, y));
+                (display_x, y)
+            });
             let render_flag = gd.get_render_flag();
             (frame, cursor_kind, visible, pos, render_flag)
         };
@@ -1024,6 +1043,8 @@ impl App {
 
         {
             let mut gd = gd_write(&self.game_data);
+            #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+            self.prim_renderer.ui_tab.sync(&mut gd, &self.resources);
             for graph_id in gd.motion_manager.take_pending_gpu_graph_unloads() {
                 self.prim_renderer.remove_graph_cache(graph_id);
             }
@@ -1160,6 +1181,10 @@ impl App {
         {
             let mut gd = gd_write(&self.game_data);
             let renderer = &self.prim_renderer;
+            #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+            {
+                gd.inputs_manager.cursor_x_map = renderer.ui_tab.cursor_x_map();
+            }
             gd.motion_manager
                 .evict_uploaded_cpu_pixels(|id, gen| renderer.is_graph_uploaded(id, gen));
         }

@@ -50,6 +50,134 @@ impl Game {
     }
 }
 
+fn profile() -> Option<Game> {
+    static GAME: OnceLock<Option<Game>> = OnceLock::new();
+    *GAME.get_or_init(|| {
+        if std::env::var_os("FAVORITE_HD_STEAM_SAVE").is_some() {
+            return None;
+        }
+        Game::select(&std::env::var("FAVORITE_HD_UI_CN").ok()?)
+    })
+}
+
+pub(super) fn interface_tab(c: &mut Canvas<'_>, text: &str) -> Option<()> {
+    let game = profile()?;
+    if !matches!((game.stars(), c.w), (true, 405 | 675) | (false, 750 | 990)) {
+        return None;
+    }
+    settings::interface_tab(c, game, text);
+    Some(())
+}
+
+// The night title uses alpha 3 white as a hit surface even in the empty
+// corners. Linear blending makes it visible. Clean the GPU copy only, so the
+// original hit mask, hover frames and gallery sprites stay untouched.
+pub(crate) fn title_for_display(
+    path: &str,
+    image: &image::DynamicImage,
+) -> Option<image::DynamicImage> {
+    if image.height() != 40 || (profile() != Some(Game::Memoria)
+        && !crate::script::parser::steam_memoria::chinese())
+    {
+        return None;
+    }
+    let id = path.rsplit(['/', '\\']).next()?;
+    title_without_matte(id, image.as_rgba8()?).map(image::DynamicImage::ImageRgba8)
+}
+
+fn title_without_matte(id: &str, image: &image::RgbaImage) -> Option<image::RgbaImage> {
+    const MATTE: [u8; 4] = [255, 255, 255, 3];
+    let width = match id.to_ascii_lowercase().as_str() {
+        "title_start" => 275,
+        "title_continue" => 230,
+        "title_album" => 160,
+        "title_option" => 170,
+        "title_end" => 110,
+        _ => return None,
+    };
+    if image.dimensions() != (width, 40)
+        || ![(0, 0), (width - 1, 0), (0, 39), (width - 1, 39)].iter()
+            .all(|&(x, y)| image.get_pixel(x, y).0 == MATTE)
+    {
+        return None;
+    }
+    let mut display = image.clone();
+    for pixel in display.pixels_mut() {
+        if pixel.0 == MATTE {
+            pixel[3] = 0;
+        }
+    }
+    Some(display)
+}
+
+pub(super) fn selected() -> bool {
+    profile().is_some()
+}
+pub(super) fn album_control(id: &str) -> bool {
+    album::handles(id)
+}
+
+fn preview(g: Game, sample: &str) -> Option<&'static str> {
+    match (g, sample) {
+        (
+            Game::Memoria,
+            "恋でもなんでもない想い出なのだけど、俺はたしかに彼女のことが好きだった。",
+        ) => Some("这段回忆与恋爱无关，可那时的我，的确喜欢过她。"),
+        (
+            Game::World | Game::Light | Game::Red,
+            "それは例えば、今にも真冬の雪のように真っ白な羽根が、降ってきそうな―",
+        ) => Some("仿佛下一秒，就会有洁白如冬雪的羽毛飘落下来——"),
+        _ => None,
+    }
+}
+
+pub(crate) fn preview_text(sample: &str, following: &[u8]) -> Option<&'static str> {
+    // Restrict the two UI literals to the print/wait pair in the options loop.
+    // Keep the original animated text slot, font picker and opacity control.
+    if !following.starts_with(&[3, 123, 0, 3, 133, 0]) {
+        return None;
+    }
+    preview(profile()?, sample)
+}
+
+// File Load/Save are separate from the options sheet. Preserve the English
+// title, horizontal rule, and all slot metadata. The strip is a row gradient.
+fn file_caption(id: &str, w: u16, h: u16, depth: usize, pixels: &mut [u8]) {
+    if (w, h) != (1920, 1080) || !matches!(depth, 3 | 4) || pixels.len() < 1920 * 1080 * depth {
+        return;
+    }
+    let text = match id {
+        "slf_load_bg" => "读取存档",
+        "slf_save_bg" => "保存存档",
+        _ => return,
+    };
+    let Some(font) = face() else { return };
+    const W: usize = 152;
+    const H: usize = 31;
+    let mut strip = vec![0; W * H * 4];
+    let mut c = Canvas {
+        w: W as i32,
+        h: H as i32,
+        pixels: &mut strip,
+        font,
+    };
+    let (size, _) = c.fit_box(text, 128, 22, 26., 5);
+    c.glow(text, 73, 15, size, 5, WHITE, [114, 213, 255]);
+    for row in 0..H {
+        let start = ((37 + row) * 1920 + 377) * depth;
+        let sample = start + W * depth;
+        let bg = [pixels[sample], pixels[sample + 1], pixels[sample + 2]];
+        for x in 0..W {
+            let src = (row * W + x) * 4;
+            let a = strip[src + 3] as u32;
+            for i in 0..3 {
+                pixels[start + x * depth + i] =
+                    ((a * strip[src + i] as u32 + (255 - a) * bg[i] as u32 + 127) / 255) as u8;
+            }
+        }
+    }
+}
+
 pub(in crate::subsystem::resources::texture) fn localize(
     name: &str,
     width: u16,
@@ -57,19 +185,20 @@ pub(in crate::subsystem::resources::texture) fn localize(
     depth: usize,
     pixels: &mut [u8],
 ) {
-    static GAME: OnceLock<Option<Game>> = OnceLock::new();
-    let Some(g) = *GAME.get_or_init(|| {
-        if std::env::var_os("FAVORITE_HD_STEAM_SAVE").is_some() {
-            return None;
-        }
-        Game::select(&std::env::var("FAVORITE_HD_UI_CN").ok()?)
-    }) else {
+    let game = profile();
+    let steam = crate::script::parser::steam_memoria::chinese();
+    if game.is_none() && !steam {
         return;
-    };
+    }
     let key = name.replace('\\', "/").to_ascii_lowercase();
     let Some(id) = key.trim_start_matches("./").strip_prefix("graph/") else {
         return;
     };
+    if matches!(id, "slf_load_bg" | "slf_save_bg") && (steam || game.is_some_and(Game::stars)) {
+        file_caption(id, width, height, depth, pixels);
+        return;
+    }
+    let Some(g) = game else { return };
     if !["opt_", "title", "sys_", "menu_", "fc_"]
         .iter()
         .any(|s| id.starts_with(s))
@@ -139,9 +268,19 @@ impl Canvas<'_> {
         }
     }
     // Blur the new glyph mask only, never the surrounding art.
-    fn glow(&mut self, s: &str, cx: i32, cy: i32, size: f32, gap: i32, ink: Color, light: Color) {
-        let w = (size.ceil() as i32 + gap + 2) * s.chars().count() as i32 + 20;
-        let h = size.ceil() as i32 + 16;
+    pub(super) fn glow(
+        &mut self,
+        s: &str,
+        cx: i32,
+        cy: i32,
+        size: f32,
+        gap: i32,
+        ink: Color,
+        light: Color,
+    ) {
+        let px = size * super::prefs::style().scale();
+        let w = (px.ceil() as i32 + gap + 2) * s.chars().count() as i32 + 20;
+        let h = px.ceil() as i32 + 16;
         let mut mask = vec![0; (w * h * 4) as usize];
         Canvas {
             pixels: &mut mask,
@@ -185,9 +324,8 @@ fn title(c: &mut Canvas<'_>, g: Game, id: &str) {
         return;
     }
     let star = g.stars();
-    let Some(action) = key.strip_suffix(if star { '2' } else { '1' }) else {
-        return;
-    };
+    let hover = key.ends_with(if star { '2' } else { '1' });
+    let action = key.trim_end_matches(|c: char| c.is_ascii_digit());
     let label = match action {
         "start" => "开始游戏",
         "continue" => "继续游戏",
@@ -199,13 +337,36 @@ fn title(c: &mut Canvas<'_>, g: Game, id: &str) {
     if !(105..=350).contains(&c.w) || (!star && action == "option" && c.w != 225) {
         return;
     }
+    if !super::prefs::style().settings.keep_art {
+        if (star && matches!(c.h,40..=45|68..=72)) || (!star && (60..=100).contains(&c.h)) {
+            let cy = if star { 20 } else { c.h / 2 - 6 };
+            let (size, _) = c.fit_box(
+                label,
+                c.w - 14,
+                if star { 35 } else { 49 },
+                if star { 40. } else { 53. },
+                3,
+            );
+            c.pixels.fill(0);
+            if hover {
+                c.glow(label, c.w / 2, cy, size, 3, WHITE, g.accent());
+            } else {
+                c.label(label, c.w / 2, cy, size, 3, g.dark(), WHITE, 2);
+            }
+        }
+        return;
+    }
+    if !hover {
+        return;
+    }
     if star && (68..=72).contains(&c.h) {
         let y = (c.h - 28).max(42);
         fade_caption(c, y, false);
         let gap = ((c.w - 52 - label.chars().count() as i32 * 16)
             / (label.chars().count() as i32 - 1))
             .clamp(6, 36);
-        c.glow(label, c.w / 2, y + 11, 19., gap, WHITE, g.dark());
+        let (size, _) = c.fit_box(label, c.w - 12, 20, 19., gap);
+        c.glow(label, c.w / 2, y + 11, size, gap, WHITE, g.dark());
     } else if !star && (91..=92).contains(&c.h) {
         // The 'p' of Option descends between the two halves of the subtitle.
         let hue = match g {
@@ -222,7 +383,8 @@ fn title(c: &mut Canvas<'_>, g: Game, id: &str) {
             let gap = ((c.w - 55 - label.chars().count() as i32 * 16)
                 / (label.chars().count() as i32 - 1))
                 .clamp(8, 50);
-            c.glow(label, c.w / 2, 73, 19., gap, WHITE, hue);
+            let (size, _) = c.fit_box(label, c.w - 10, 20, 19., gap);
+            c.glow(label, c.w / 2, 73, size, gap, WHITE, hue);
         }
     }
 }
@@ -263,10 +425,12 @@ fn quick(c: &mut Canvas<'_>, g: Game, id: &str) {
     };
     if g.stars() && (217..=220).contains(&c.w) && (25..=27).contains(&c.h) {
         c.fill_rect(0, 0, c.w, c.h - 3, [0; 4]);
-        c.label(s, c.w / 2, 11, 23., 2, WHITE, g.dark(), 1);
+        let (size, _) = c.fit_box(s, c.w - 8, 20, 23., 2);
+        c.label(s, c.w / 2, 11, size, 2, WHITE, g.dark(), 1);
     } else if !g.stars() && (c.w, c.h) == (210, 30) {
         c.strip(39, 8, 132, 15, 7);
-        c.label(s, 105, 15, 17., 1, WHITE, g.dark(), 0);
+        let (size, _) = c.fit_box(s, 130, 20, 17., 1);
+        c.label(s, 105, 15, size, 1, WHITE, g.dark(), 0);
     }
 }
 
@@ -288,21 +452,34 @@ fn escape(c: &mut Canvas<'_>, g: Game, id: &str) {
     if g.stars() && state == "2" && matches!(c.w, 1137 | 1138) && c.h == 125 {
         let end = center - 63;
         c.fill_rect(590, 29, end - 590, 32, [0; 4]);
-        c.label(
-            s,
-            end - 10 - 14 * s.chars().count() as i32,
-            45,
-            29.,
-            2,
-            WHITE,
-            g.dark(),
-            1,
-        );
+        let (size, width) = c.fit_box(s, end - 606, 29, 29., 2);
+        c.label(s, end - 10 - width / 2, 45, size, 2, WHITE, g.dark(), 1);
     } else if !g.stars() && state == "m" && matches!((c.w, c.h), (874, 42..=43) | (879, 51..=52)) {
         let y = if c.w == 874 { 16 } else { 20 };
         c.fill_rect(360, 0, 385, y + 15, [0; 4]);
         c.glow(s, anchor, y, 27., 2, WHITE, g.accent());
     }
+}
+
+pub(crate) fn star_profile() -> bool {
+    profile().is_some_and(Game::stars) || crate::script::parser::steam_memoria::chinese()
+}
+
+pub(crate) fn question(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "menu_exit_mes" => "要退出游戏吗？",
+        "menu_title_mes" => "要返回标题画面吗？",
+        "menu_del_mes" => "要删除这个存档吗？",
+        "menu_init_mes" => "要恢复默认设置吗？",
+        "menu_ow_mes" => "要覆盖这个存档吗？",
+        "menu_qload_mes" => "要快速读档吗？",
+        "menu_undo_mes" => "要返回上一个选项吗？",
+        _ => return None,
+    })
+}
+
+pub(super) fn steam_title(c: &mut Canvas<'_>, id: &str) {
+    title(c, Game::Memoria, id);
 }
 
 fn confirm(c: &mut Canvas<'_>, g: Game, id: &str) {
@@ -349,18 +526,14 @@ fn confirm(c: &mut Canvas<'_>, g: Game, id: &str) {
         }
         return;
     }
-    let s = match id {
-        "menu_exit_mes" => "要退出游戏吗？",
-        "menu_title_mes" => "要返回标题画面吗？",
-        "menu_del_mes" => "要删除这个存档吗？",
-        "menu_init_mes" => "要恢复默认设置吗？",
-        "menu_ow_mes" => "要覆盖这个存档吗？",
-        "menu_qload_mes" => "要快速读档吗？",
-        "menu_undo_mes" => "要返回上一个选项吗？",
-        _ => return,
-    };
+    let Some(s) = question(id) else { return };
     if (250..=540).contains(&c.w) && (30..=52).contains(&c.h) {
-        let (size, _) = c.fit(s, c.w - 24, (c.h as f32).min(40.));
+        let target = if star {
+            c.h as f32 * 1.23
+        } else {
+            (c.h as f32).min(40.)
+        };
+        let (size, _) = c.fit_box(s, c.w - 16, c.h - 2, target, 2);
         c.pixels.fill(0);
         c.glow(
             s,
@@ -377,6 +550,82 @@ fn confirm(c: &mut Canvas<'_>, g: Game, id: &str) {
 #[cfg(test)]
 mod classic_ui_tests {
     use super::*;
+    #[test]
+    fn only_known_preview_literals_in_their_own_profiles() {
+        let star = "恋でもなんでもない想い出なのだけど、俺はたしかに彼女のことが好きだった。";
+        let snow = "それは例えば、今にも真冬の雪のように真っ白な羽根が、降ってきそうな―";
+        for g in [Game::World, Game::Light, Game::Red] {
+            let s = preview(g, snow).unwrap();
+            assert!(s.contains("冬雪") && s.chars().count() <= 28);
+            assert!(preview(g, star).is_none());
+        }
+        assert!(preview(Game::Eh, star).is_none());
+        assert!(preview(Game::Memoria, star).unwrap().contains("回忆"));
+        assert!(preview(Game::Memoria, snow).is_none());
+        assert!(preview_text(star, &[3, 123, 0]).is_none());
+    }
+    #[test]
+    fn file_caption_preserves_rule_letters_and_alpha() {
+        if face().is_none() {
+            return;
+        }
+        for (depth, key) in [(3, "slf_load_bg"), (4, "slf_save_bg")] {
+            let mut pixels = vec![35; 1920 * 1080 * depth];
+            file_caption(key, 1920, 1080, depth, &mut pixels);
+            let mut touched = 0;
+            for (i, p) in pixels.chunks_exact(depth).enumerate() {
+                if depth == 4 {
+                    assert_eq!(p[3], 35)
+                }
+                if p[..3] != [35; 3] {
+                    assert!((377..529).contains(&(i % 1920)) && (37..68).contains(&(i / 1920)));
+                    touched += 1;
+                }
+            }
+            assert!(touched > 100);
+        }
+    }
+    #[test]
+    fn active_memoria_ink_is_white_and_bounded() {
+        let Some(font) = face() else { return };
+        let mut buf = vec![0; 110 * 30 * 4];
+        Canvas {
+            pixels: &mut buf,
+            w: 110,
+            h: 30,
+            font,
+        }
+        .button_text("选择字体", 55, 15, 88, 22., true, WHITE);
+        assert!(buf
+            .chunks_exact(4)
+            .any(|p| p[0] > 245 && p[1] > 245 && p[2] > 245 && p[3] > 230));
+        for (i, px) in buf.chunks_exact(4).enumerate() {
+            if !(11..99).contains(&(i % 110)) || !(2..28).contains(&(i / 110)) {
+                assert_eq!(px, [0; 4])
+            }
+        }
+    }
+    #[test]
+    fn title_matte_is_display_only_and_exact() {
+        for (key, width) in [
+            ("title_start", 275), ("title_continue", 230), ("title_album", 160),
+            ("title_option", 170), ("title_end", 110),
+        ] {
+            let mut source = image::RgbaImage::from_pixel(width, 40, image::Rgba([255, 255, 255, 3]));
+            source.put_pixel(3, 2, image::Rgba([255, 255, 255, 4]));
+            source.put_pixel(4, 2, image::Rgba([180, 235, 255, 3]));
+            let display = title_without_matte(key, &source).unwrap();
+            assert_eq!(display.get_pixel(0, 0)[3], 0);
+            assert_eq!(source.get_pixel(0, 0)[3], 3);
+            assert_eq!(display.get_pixel(3, 2), source.get_pixel(3, 2));
+            assert_eq!(display.get_pixel(4, 2), source.get_pixel(4, 2));
+            assert!(title_without_matte(&format!("{key}2"), &source).is_none());
+            assert!(title_without_matte("title_back", &source).is_none());
+            source.get_pixel_mut(0, 0)[3] = 0;
+            assert!(title_without_matte(key, &source).is_none());
+        }
+    }
+
     #[test]
     fn profile_scope() {
         for id in [

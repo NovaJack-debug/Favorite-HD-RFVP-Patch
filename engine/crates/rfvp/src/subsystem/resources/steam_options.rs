@@ -35,9 +35,7 @@ impl Canvas<'_> {
     }
 
     pub(super) fn fit(&self, text:&str, max:i32, size:f32) -> (f32, i32) {
-        let width: f32 = text.chars().map(|ch| self.font.metrics(ch,size).advance_width).sum();
-        let scale = (max as f32/width.max(1.0)).min(1.0);
-        (size*scale,(width*scale).round() as i32)
+        self.fit_box(text,max,(size*1.03).round() as i32,size,0)
     }
 
     pub(super) fn left(&mut self, text:&str, x:i32, y:i32, max:i32, size:f32, color:[u8;3]) {
@@ -49,6 +47,9 @@ impl Canvas<'_> {
     // Limit reconstruction to the white lettering and its antialiased edge.
     // The two sheets share a few labels, so neither has a clean source there.
     pub(super) fn clear_type(&mut self, x:i32, y:i32, w:i32, h:i32) {
+        self.clear_masked(x,y,w,h,|p| p[0] > 180 && p[1] > 172 && p[2] > 125);
+    }
+    pub(super) fn clear_masked(&mut self, x:i32, y:i32, w:i32, h:i32, ink:impl Fn(&[u8])->bool) {
         let mut mask = vec![false; (w*h) as usize];
         let mut region = Vec::new();
         let stride = self.w as usize * 4;
@@ -56,7 +57,7 @@ impl Canvas<'_> {
             for i in 2..w-2 {
                 let off = (((y+j)*self.w+x+i)*4) as usize;
                 let p = &self.pixels[off..off+3];
-                if p[0] > 180 && p[1] > 172 && p[2] > 125 {
+                if ink(p) {
                     for v in j-2..=j+2 {
                         mask[(v*w+i-2) as usize..(v*w+i+3) as usize].fill(true);
                     }
@@ -187,8 +188,12 @@ fn font_picker(c:&mut Canvas<'_>, label:&str) {
         let bg = if state==0 { normal } else { active };
         c.fill_rect(x+9,558,92,30,bg);
         frame(c,x+8,558,94,30,1);
-        let (size,_) = c.fit(label,88,22.0);
-        c.label(label,x+55,573,size,0,if state==0 {WHITE} else {ink},ink,0);
+        if label=="选择字体" {
+            c.button_text(label,x+55,573,88,22.,state!=0,WHITE);
+        } else {
+            let (size,_) = c.fit(label,88,22.0);
+            c.label(label,x+55,573,size,0,if state==0 {WHITE} else {ink},ink,0);
+        }
     }
     if eh { return; } // EH ships the complete dropdown and scrollbar.
     // List and scrollbar are adjacent to the existing arrow sprites at x=300.
@@ -251,6 +256,13 @@ fn sheet(c:&mut Canvas<'_>, main:bool) {
 
 // Source rectangles from the HD button table. Each control is a strip
 // containing the normal, hover and selected states in that order.
+pub(super) fn button(c: &mut Canvas<'_>, x: i32, y: i32, width: i32, state: i32, text: &str) {
+    let margin = if y==30 && x>=1140 {9} else if y<60 {16} else {9};
+    let bg = if state==0 { NORMAL } else { ACTIVE };
+    c.fill_rect(x+margin,y+2,width-2*margin,26,bg);
+    c.button_text(text,x+width/2,y+15,width-2*margin-4,22.,state!=0,WHITE);
+}
+
 fn buttons(c:&mut Canvas<'_>) {
     if (c.w,c.h)!=(1500,885) { return; }
     font_picker(c,"选择字体");
@@ -269,11 +281,7 @@ fn buttons(c:&mut Canvas<'_>) {
         for (i,text) in labels.split('|').enumerate() {
             for state in 0..3 {
                 let x = start+(3*i as i32+state)*width;
-                let margin = if y==30 && x>=1140 {9} else if y<60 {16} else {9};
-                let bg = if state==0 { NORMAL } else { ACTIVE };
-                c.fill_rect(x+margin,y+2,width-2*margin,26,bg);
-                let (size,_) = c.fit(text,width-2*margin-4,22.0);
-                c.label(text,x+width/2,y+15,size,0,if state==0 {WHITE} else {EDGE},EDGE,0);
+                button(c, x, y, width, state, text);
             }
         }
     }

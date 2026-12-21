@@ -1,5 +1,8 @@
 #[path = "gpu_mask_wipe.rs"]
 mod gpu_mask_wipe;
+#[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+#[path="interface_tab.rs"]
+mod interface_tab;
 #[path = "portrait_view.rs"]
 mod portrait_view;
 use gpu_mask_wipe::{uses_gpu_wipe, GpuMaskWipe};
@@ -54,6 +57,12 @@ fn options_empty_slider_does_not_expand_to_atlas_width() {
 #[derive(Clone, Copy, Debug)]
 enum DrawTextureKey {
     Graph(u16),
+    #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+    Interface,
+    #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+    InterfaceBackdrop,
+    #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+    InterfaceQuestion,
     White,
     Mask,
     /// Sprt texture id -1: the frame last shown (see `capture_prev_frame`).
@@ -82,6 +91,8 @@ struct GraphGpuEntry {
 /// - Upload GraphBuff images to GPU lazily and refresh on generation bumps.
 /// - Keep rendering code independent from scripting/syscall layers.
 pub struct GpuPrimRenderer {
+    #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+    pub(crate) ui_tab: interface_tab::Tab,
     pub portrait_view: portrait_view::PortraitView,
     virtual_size: (u32, u32),
     vb: VertexBuffer<PosColTexVertex>,
@@ -164,6 +175,8 @@ impl GpuPrimRenderer {
         };
 
         Self {
+            #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+            ui_tab: Default::default(),
             portrait_view: Default::default(),
             virtual_size,
             vb,
@@ -507,6 +520,13 @@ impl GpuPrimRenderer {
             // Fallback: recreate texture on format/size changes.
         }
 
+        #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+        let title = crate::subsystem::resources::texture::steam_ui::classic::title_for_display(
+            graph.get_texture_path(), img,
+        );
+        #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+        let img = title.as_ref().unwrap_or(img);
+
         let tex = if Self::use_nearest_graph_sampler(graph_id, graph) {
             GpuTexture::new_nearest(resources, img, Some(&format!("graph_{}", graph_id)))
         } else {
@@ -523,6 +543,12 @@ impl GpuPrimRenderer {
 
     fn texture_bind_group(&self, key: DrawTextureKey) -> &TextureBindGroup {
         match key {
+            #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+            DrawTextureKey::Interface => self.ui_tab.texture().bind_group(),
+            #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+            DrawTextureKey::InterfaceQuestion => self.ui_tab.question_texture().bind_group(),
+            #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+            DrawTextureKey::InterfaceBackdrop => self.ui_tab.backdrop.as_ref().unwrap().bind_group(),
             DrawTextureKey::White => self.white.bind_group(),
             DrawTextureKey::Mask => self.mask_texture.as_ref().expect("mask texture uploaded").texture.bind_group(),
             DrawTextureKey::PrevFrame => self.prev_frame.as_ref().expect("prev frame captured").bind_group(),
@@ -1156,6 +1182,8 @@ impl GpuPrimRenderer {
             );
         }
 
+        #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+        self.interface_layer(resources,motion);
         for draw in &mut self.draws {
             if let DrawTextureKey::Graph(id @ 4064..=4095) = draw.tex {
                 let slot=&motion.text_manager.items[(id-4064) as usize];

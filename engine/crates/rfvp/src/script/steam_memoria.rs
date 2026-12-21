@@ -102,8 +102,12 @@ mod tests {
                 assert_eq!(&p.buffer[4697894..4697900], &[8,2,61,102,7,0]);
             }
             CHINESE.store(true, Ordering::Relaxed);
-            let mut textures: Vec<String> = ["title_start", "title_start2", "menu_bg", "menu_exit_mes", "sys_save_1", "sys_save_2",
-                "opt_sheet1","opt_sheet2","opt_parts"].iter().map(|s| s.to_string()).collect();
+            let mut textures: Vec<String> = ["menu_bg", "menu_exit_mes", "sys_save_1", "sys_save_2",
+                "opt_sheet1","opt_sheet2","opt_parts","slf_load_bg","slf_save_bg"].iter().map(|s| s.to_string()).collect();
+            for button in ["start","continue","album","option","end"] {
+                textures.push(format!("title_{button}"));
+                textures.push(format!("title_{button}2"));
+            }
             textures.extend((1..=33).chain(101..=103).map(|i| format!("opt_{i:03}")));
             for k in ["m","o","s","v"] {
                 textures.extend((1..=4).map(|i| format!("opt_{k}_pts{i}")));
@@ -151,7 +155,13 @@ mod tests {
                     assert_eq!(localized.get_pixel(132,64)[3],153);
                     assert_eq!(localized.get_pixel(252,64)[3],153);
                 }
-                if (name.starts_with("opt_v_") || name.starts_with("opt_o_")) && !name.ends_with('4') {
+                if name.starts_with("title_") {
+                    // The default preserves every pixel of the normal artwork.
+                    // Hover carries the translation, below the English title.
+                    let split = 39 * original.width() as usize * 4;
+                    assert_eq!(&localized.as_raw()[..split], &original.as_raw()[..split]);
+                    assert_eq!(localized != original, name.ends_with('2'), "art/caption for {name}");
+                } else if (name.starts_with("opt_v_") || name.starts_with("opt_o_")) && !name.ends_with('4') {
                     assert!(localized == original, "locked character names changed");
                 } else {
                     assert!(localized != original, "missing localized texture {name}");

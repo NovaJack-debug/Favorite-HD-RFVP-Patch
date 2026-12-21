@@ -126,6 +126,7 @@ pub struct InputManager {
     cursor_in: bool,
     cursor_x: i32,
     cursor_y: i32,
+    pub(crate) cursor_x_map: Option<fn(i32, i32) -> i32>,
     wheel_value: i32,
     control_is_masked: bool,
     control_is_pulse: bool,
@@ -162,6 +163,7 @@ impl InputManager {
             cursor_in: false,
             cursor_x: 0,
             cursor_y: 0,
+            cursor_x_map: None,
             wheel_value: 0,
             control_is_masked: false,
             control_is_pulse: false,
@@ -214,8 +216,14 @@ impl InputManager {
         self.cursor_in
     }
 
+    // RFVP controls see the displayed position. VM hit tests and queued
+    // click events see the original coordinates of relocated controls.
+    pub(crate) fn display_cursor(&self) -> (i32, i32) {
+        (self.cursor_x, self.cursor_y)
+    }
+
     pub fn get_cursor_x(&self) -> i32 {
-        self.cursor_x
+        self.cursor_x_map.map_or(self.cursor_x, |map| map(self.cursor_x, self.cursor_y))
     }
 
     pub fn get_cursor_y(&self) -> i32 {
@@ -456,7 +464,7 @@ impl InputManager {
 
     pub fn notify_mouse_down(&mut self, keycode: KeyCode) {
         // Snapshot cursor position outside the guard.
-        let (x, y) = (self.cursor_x, self.cursor_y);
+        let (x, y) = (self.get_cursor_x(), self.cursor_y);
 
         let should_record;
         let prev_bits;
@@ -495,7 +503,7 @@ impl InputManager {
 
     pub fn notify_mouse_up(&mut self, keycode: KeyCode) {
         // Snapshot cursor position outside the guard.
-        let (x, y) = (self.cursor_x, self.cursor_y);
+        let (x, y) = (self.get_cursor_x(), self.cursor_y);
 
         let should_record;
         let prev_bits;

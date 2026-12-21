@@ -459,7 +459,16 @@ impl Parser {
                 string.pop();
             }
 
-            self.decode_string_bytes(&string)
+            let value = self.decode_string_bytes(&string)?;
+            #[cfg(all(windows,feature="gpu-render",not(feature="no_std")))]
+            if matches!(len, 69 | 73) {
+                if let Some(sample) = crate::subsystem::resources::texture::steam_ui::classic::preview_text(
+                    &value, &self.buffer[offset + len..],
+                ) {
+                    return Ok(sample.to_owned());
+                }
+            }
+            Ok(value)
         }
     }
 

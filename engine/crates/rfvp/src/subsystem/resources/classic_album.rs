@@ -56,7 +56,8 @@ fn star_menu(c: &mut Canvas<'_>, g: Game) {
     let mut row = |y, width, gap, text| {
         let mut band = caption_band(c, width, width * 2, y + 43, y + 72, 5);
         for x in [width * 3 / 2, width * 5 / 2] {
-            band.glow(text, x, 13, 20., gap, WHITE, g.dark());
+            let (px, _) = band.fit_box(text, width-12, 23, 20., gap);
+            band.glow(text, x, 13, px, gap, WHITE, g.dark());
         }
     };
     row(0, 214, 26, "CG鉴赏");
@@ -121,12 +122,14 @@ fn costumes(c: &mut Canvas<'_>, g: Game) {
         if g.stars() {
             let (x, y) = (100 + 200 * (i % 9), 280 + 80 * (i / 9));
             c.strip(x - 95, y - 25, 190, 50, y - 30);
-            c.label(s, x, y, 38., 3, WHITE, [33, 117, 151], 3);
+            let (px, _) = c.fit_box(s, 182, 42, 38., 3);
+            c.label(s, x, y, px, 3, WHITE, [33, 117, 151], 3);
         } else {
             let (x, y) = (110 + 220 * (i % 8), 210 + 60 * (i / 8));
             c.strip(x - 80, y - 21, 160, 42, y - 24);
             let gap = if s.chars().count() == 2 { 12 } else { 0 };
-            c.label(s, x, y, 33., gap, WHITE, WHITE, 0);
+            let (px, _) = c.fit_box(s, 158, 40, 33., gap);
+            c.label(s, x, y, px, gap, WHITE, WHITE, 0);
         }
     }
 }
@@ -145,7 +148,8 @@ fn categories(c: &mut Canvas<'_>, g: Game) {
         for (n, s) in ["选择角色", "选择服装", "选择表情", "选择背景", "选择时段"]
             .into_iter().enumerate()
         {
-            c.label(s, 1700, 214 + 140 * n as i32, 23., 8, WHITE, WHITE, 0);
+            let (px, _) = c.fit_box(s, 174, 26, 23., 8);
+            c.label(s, 1700, 214 + 140 * n as i32, px, 8, WHITE, WHITE, 0);
         }
     } else {
         for (n, s) in ["选择角色", "选择服装", "选择姿势", "选择表情", "选择背景", "选择时段"]
@@ -153,7 +157,8 @@ fn categories(c: &mut Canvas<'_>, g: Game) {
         {
             let y = 265 + 110 * n as i32;
             c.strip(1624, y - 10, 172, 20, y - 12);
-            c.label(s, 1710, y, 21., 7, WHITE, WHITE, 0);
+            let (px, _) = c.fit_box(s, 170, 20, 21., 7);
+            c.label(s, 1710, y, px, 7, WHITE, WHITE, 0);
         }
     }
 }
@@ -164,12 +169,14 @@ fn music(c: &mut Canvas<'_>, g: Game) {
             if g.stars() {
                 let x = 92 + (3 * i as i32 + state) * 185;
                 c.strip(x - 73, 1015, 146, 20, 1013);
-                c.label(label, x, 1025, 20., 6, WHITE, WHITE, 0);
+                let (px, _) = c.fit_box(label, 144, 20, 20., 6);
+                c.label(label, x, 1025, px, 6, WHITE, WHITE, 0);
             } else {
                 let (x, y) = (94 + 189 * state, 975 + 30 * i as i32);
                 c.strip(x - 78, y - 10, 156, 20, y - 12);
                 let ink = if state == 2 { g.dark() } else { WHITE };
-                c.label(label, x, y, 20., 6, ink, ink, 0);
+                let (px, _) = c.fit_box(label, 154, 20, 20., 6);
+                c.label(label, x, y, px, 6, ink, ink, 0);
             }
         }
     }

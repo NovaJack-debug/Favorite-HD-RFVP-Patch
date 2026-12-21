@@ -7,7 +7,9 @@ use std::sync::OnceLock;
 mod options;
 
 #[path = "classic_ui.rs"]
-pub(super) mod classic;
+pub(crate) mod classic;
+#[path = "ui_prefs.rs"]
+pub(crate) mod prefs;
 
 pub(crate) fn refresh(game: &mut crate::subsystem::world::GameData) {
     // Reload only visible UI resources through their normal graph loader.
@@ -29,11 +31,16 @@ pub(crate) fn refresh(game: &mut crate::subsystem::world::GameData) {
 }
 
 fn is_ui(id: &str) -> bool {
-    id.starts_with("opt_") || id.starts_with("menu_") || id.starts_with("sys_") ||
-        matches!(id.trim_end_matches('2'), "title_start" | "title_continue" | "title_album" | "title_option" | "title_end")
+    matches!(id,"opt_sheet1"|"opt_sheet2"|"opt_parts") ||
+        (id.starts_with("opt_") && (id.contains("_pts") || id[4..].parse::<usize>().is_ok())) ||
+        id.starts_with("menu_") || id.starts_with("sys_") ||
+        (id.starts_with("fc_") && id.ends_with("_help")) || classic::album_control(id) ||
+        matches!(id,"slf_load_bg" | "slf_save_bg") ||
+        id.split_once('_').is_some_and(|(prefix,key)| matches!(prefix,"title"|"title2"|"title3") &&
+            matches!(key.trim_end_matches(|c:char| c.is_ascii_digit()),"start"|"continue"|"album"|"option"|"end"))
 }
 
-fn face() -> Option<&'static Font> {
+pub(in crate::subsystem::resources) fn face() -> Option<&'static Font> {
     static FONT: OnceLock<Option<Font>> = OnceLock::new();
     FONT.get_or_init(|| {
         let dir = std::path::PathBuf::from(std::env::var_os("WINDIR")?).join("Fonts");
@@ -63,14 +70,56 @@ impl Canvas<'_> {
         pixel[3] = (a + old) as u8;
     }
 
+    // Size is specified in logical pixels. Keep the measured size paired with
+    // the same face used to rasterize each character, including missing glyphs.
+    fn fit_box(&self, text: &str, max_w: i32, max_h: i32, size:f32, gap:i32) -> (f32,i32) {
+        let style=prefs::style();
+        let factor=style.scale();
+        let mut px=size*factor;
+        for _ in 0..6 {
+            let mut width=-gap;
+            let (mut top, mut bottom)=(0,0);
+            for ch in text.chars() {
+                let m=style.glyph(self.font,ch).metrics(ch,px);
+                width+=m.advance_width.round() as i32+gap;
+                top=top.max(m.ymin+m.height as i32);
+                bottom=bottom.min(m.ymin);
+            }
+            let scale=(max_w as f32/width.max(1) as f32).min(max_h as f32/(top-bottom).max(1) as f32);
+            if scale>=1.0 || px<=5. {return (px/factor,width.max(0))}
+            px=(px*scale-0.25).max(5.);
+        }
+        (px/factor,max_w)
+    }
+
+    // Auto-fit preserves full labels. Manual size clips ink to the interior
+    // of a single control so adjacent states in the atlas cannot be damaged.
+    fn button_text(&mut self, text:&str, cx:i32, cy:i32, width:i32, size:f32, lit:bool, color:[u8;3]) {
+        let width=width.max(1);
+        let height=26;
+        let mut buf=vec![0;(width*height*4) as usize];
+        let mut c=Canvas {pixels:&mut buf,w:width,h:height,font:self.font};
+        let (size,_) = c.fit_box(text, if prefs::style().settings.fit {width-2} else {i32::MAX}, height-4,size,0);
+        if lit {
+            c.glow(text,width/2,height/2,size,0,color,[180,235,255]);
+        } else {
+            c.label(text,width/2,height/2,size,0,color,color,0);
+        }
+        for (i,p) in buf.chunks_exact(4).enumerate() {
+            self.dot(cx-width/2+i as i32%width, cy-height/2+i as i32/width,[p[2],p[1],p[0]],p[3]);
+        }
+    }
+
     // Use actual ink bounds so all CJK faces share the same visual center.
     fn label(&mut self, text: &str, cx: i32, cy: i32, size: f32, gap: i32,
              ink: [u8; 3], outline: [u8; 3], radius: i32) {
+        let style=prefs::style();
+        let size=size*style.scale();
         let mut points = Vec::new();
         let (mut left, mut top, mut right, mut bottom) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
         let mut pen = 0;
         for ch in text.chars() {
-            let (m, alpha) = self.font.rasterize(ch, size);
+            let (m, alpha) = style.glyph(self.font,ch).rasterize(ch, size);
             let x = pen + m.xmin;
             let y = -m.ymin - m.height as i32;
             left = left.min(x);
@@ -99,6 +148,61 @@ impl Canvas<'_> {
         }
         for (x, y, a) in points { self.dot(x + dx, y + dy, ink, a); }
     }
+}
+
+// Start each redraw with the original source frames of the appropriate tab.
+// Canvas works in NVSG's BGRA order; the render atlas uses RGBA.
+pub(crate) fn interface_tab(source: &image::RgbaImage, text: &str) -> Option<image::RgbaImage> {
+    let (w, h) = source.dimensions();
+    if h != 30 || !matches!(w, 405 | 675 | 750 | 990) {
+        return None;
+    }
+    let mut strip = source.clone();
+    for pixel in strip.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    let mut c = Canvas { pixels: strip.as_mut(), w: w as i32, h: 30, font: face()? };
+    if crate::script::parser::steam_memoria::chinese() && matches!(w, 405 | 675) {
+        let width = w as i32 / 3;
+        for state in 0..3 {
+            options::button(&mut c, state * width, 0, width, state, text);
+        }
+    } else {
+        classic::interface_tab(&mut c, text)?;
+    }
+    for pixel in strip.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Some(strip)
+}
+
+// The GPU sheet is RGBA. Reuse the UI lettering mask only where both
+// native sheets contain ink. Require a white core to spare sunlit grass.
+pub(crate) fn clear_interface_labels(pixels: &mut [u8], stars: bool) -> Option<()> {
+    if pixels.len() != 1920 * 1080 * 4 {
+        return None;
+    }
+    let mut c = Canvas { pixels, w: 1920, h: 1080, font: face()? };
+    let mut erase = |x, y, w, h| {
+        c.clear_masked(x, y, w, h, |p| p[0] > 190 && p[1] > 193 && p[2] > 193);
+    };
+    if stars {
+        erase(73, 78, 363, 40);
+        for y in [770, 805, 840, 875] {
+            erase(181, y - 16, 270, 32);
+        }
+        erase(1418, 773, 316, 34);
+    } else {
+        erase(157, 79, 246, 31);
+        erase(242, 782, 265, 34);
+        erase(242, 870, 265, 39);
+        for x in [575, 1015, 1455] {
+            erase(x - 6, 744, 400, 33);
+        }
+        erase(569, 833, 50, 34);
+        erase(1009, 833, 320, 34);
+    }
+    Some(())
 }
 
 pub(super) fn localize(name: &str, width: u16, height: u16, pixels: &mut [u8]) {
@@ -138,42 +242,14 @@ pub(super) fn localize(name: &str, width: u16, height: u16, pixels: &mut [u8]) {
     let white = [255; 3];
     let dark = [29, 77, 98];
     let aqua = [19, 175, 198];
-    let title = id.trim_end_matches('2');
-    let label = match title {
-        "title_start" => "开始游戏",
-        "title_continue" => "继续游戏",
-        "title_album" => "鉴赏",
-        "title_option" => "设置",
-        "title_end" => "退出",
-        _ => "",
-    };
-    if !label.is_empty() && w >= 110 && (40..=72).contains(&h) {
-        let hover = id.ends_with('2');
-        c.pixels.fill(0);
-        c.label(label, w/2, if hover { 24 } else { 20 }, 41.0, 10,
-                if hover { aqua } else { [40, 72, 118] }, white, 2);
-        if hover {
-            for x in 10..w-10 {
-                let a = (255 * (w/2 - (x-w/2).abs()) / (w/2)) as u8;
-                c.dot(x, 53, white, a);
-                c.dot(x, 54, aqua, a);
-            }
-        }
+    if id.starts_with("title") {
+        classic::steam_title(&mut c,id);
         return;
     }
-    let question = match id {
-        "menu_del_mes" => "删除存档？",
-        "menu_exit_mes" => "退出游戏？",
-        "menu_init_mes" => "恢复默认设置？",
-        "menu_ow_mes" => "覆盖存档？",
-        "menu_qload_mes" => "快速读档？",
-        "menu_title_mes" => "返回标题画面？",
-        "menu_undo_mes" => "返回上一选择？",
-        _ => "",
-    };
-    if !question.is_empty() {
+    if let Some(question)=classic::question(id) {
         c.pixels.fill(0);
-        c.label(question, w/2, h/2, 33.0, 2, white, dark, 1);
+        let (size,_) = c.fit_box(question,w-14,h-2,42.,2);
+        c.glow(question,w/2,h/2,size,2,white,dark);
         return;
     }
     if id == "menu_bg" && (w,h) == (1161,1064) {
@@ -188,6 +264,7 @@ pub(super) fn localize(name: &str, width: u16, height: u16, pixels: &mut [u8]) {
         return;
     }
     if matches!(id, "menu_yes_1" | "menu_yes_2" | "menu_no_1" | "menu_no_2") {
+        if prefs::style().settings.keep_art {return}
         let hover = id.ends_with('2');
         c.pixels.fill(0);
         c.label(if id.starts_with("menu_yes") { "是" } else { "否" },
@@ -213,7 +290,8 @@ pub(super) fn localize(name: &str, width: u16, height: u16, pixels: &mut [u8]) {
     c.pixels.fill(0);
     if hover {
         for x in 0..w { c.dot(x,62,white,225); c.dot(x,63,white,170); }
-        c.label(long, cx-166, 44, 32.0, 1, white, dark, 1);
+        let (size,width)=c.fit_box(long,320,31,32.,1);
+        c.label(long,cx-77-width/2,44,size,1,white,dark,1);
     }
     for y in 0i32..125 {
         for x in cx-62..=cx+62 {
@@ -226,5 +304,6 @@ pub(super) fn localize(name: &str, width: u16, height: u16, pixels: &mut [u8]) {
             c.dot(x,y,color,((62.5-r).clamp(0.0,1.0)*250.0) as u8);
         }
     }
-    c.label(short, cx, 62, 43.0, 2, white, dark, 0);
+    let (size,_)=c.fit_box(short,105,66,43.,2);
+    c.label(short, cx, 62, size, 2, white, dark, 0);
 }
