@@ -42,6 +42,11 @@ foreach($row in $rows){
             $suffix=if($branch -eq 'main'){''}else{"-$branch-reference"}
             if($file -ne "Favorite-HD-RFVP$suffix-$version-Windows-x64.zip"){throw "主包名称错误 $file"}
             $needed=@('Favorite-HD.exe','Start.cmd','Favorite-HD/README.md','Favorite-HD/FVP-Player.exe','Favorite-HD/Start-FVP.ps1','Favorite-HD/files.sha256','Favorite-HD/VERSION','Favorite-HD/features.json')
+            if(@($entries.Keys -match '^Favorite-HD/profiles/[^/]+\.json$').Count -ne 7 -or
+                $entries.Keys -match '(^|/)(Steam-.*|Start-EH\.ps1|eh_bili\.csv)$' -or
+                (Read-EntryText $entries['Favorite-HD/profiles/HoshimemoEH_HD.json']) -match '"Steam\w+"\s*:'){
+                throw '七作常规包混入 Steam 组件或作品配置不完整。'
+            }
             if((Read-EntryText $entries['Favorite-HD/README.md']) -match '!\[|docs/images/'){throw '离线 README 图片链接未清理。'}
             if((Read-EntryText $entries['Favorite-HD/VERSION']).Trim() -ne $version -or
                 (Read-EntryText $entries['Favorite-HD/features.json'] | ConvertFrom-Json).branch -ne $branch){throw '包内版本或分支不符。'}
@@ -74,7 +79,7 @@ foreach($row in $rows){
             }finally{$hash.Dispose()}
             foreach($name in $entries.Keys){
                 if($name -match '\.bin$'){throw "主包混入资源 $name"}
-                if($name -match '^Favorite-HD/(.*\.(exe|ps1|cs|json|nvsg)|VERSION)$' -and !$verified[$name]){throw "未校验 $name"}
+                if($name -match '^Favorite-HD/(.*\.(exe|ps1|cs|json|nvsg|csv)|VERSION)$' -and !$verified[$name]){throw "未校验 $name"}
             }
         }
         foreach($name in $needed){if(!$entries[$name] -or !$entries[$name].Length){throw "缺少 $name"}}
