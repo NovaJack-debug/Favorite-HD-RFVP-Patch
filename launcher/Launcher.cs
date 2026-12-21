@@ -24,10 +24,16 @@ internal static class Launcher
             if (!File.Exists(versionPath) || File.ReadAllText(versionPath).Trim() != BuildInfo.Version)
                 throw new InvalidOperationException("[E304] 启动器与补丁版本不一致。请重新解压完整主包。");
             string directory = Path.Combine(root, ".");
+            if (args.Length > 0 && args[0].StartsWith("--steam-", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("[E214] Steam 本篇和 Eternal Heart 请使用 Memoria-Steam 合包内的 Favorite-HD.exe。");
             string powershell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
             var start = new ProcessStartInfo(powershell,
                 "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\" \"" + directory + "\" -Gui");
             start.UseShellExecute = false;
+            // A caller running PowerShell 7 can pass incompatible modules
+            // to Windows PowerShell 5.1, shadowing Get-FileHash and Add-Type.
+            start.EnvironmentVariables["PSModulePath"] =
+                Path.Combine(Path.GetDirectoryName(powershell), "Modules");
             start.CreateNoWindow = true;
             start.RedirectStandardError = true;
             start.StandardErrorEncoding = Encoding.UTF8;
