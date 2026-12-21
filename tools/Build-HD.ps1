@@ -61,7 +61,7 @@ try{
         if($Test){
             $env:RUST_MIN_STACK='33554432'
             Write-Host "Testing VM with in-memory audio"
-            cargo test @common --lib -- 'vm_runner::tests' 'hd_rewind::' 'memoria_extra::bili_overlay_priority' --test-threads=1 --nocapture
+            cargo test @common --lib -- 'vm_runner::tests' 'hd_rewind::' 'memoria_extra::bili_overlay_priority' 'steam_ui::' 'interface_tab::' --test-threads=1 --nocapture
             if($LASTEXITCODE){throw 'VM 回归测试失败。'}
         }
         Write-Host "Building Windows player with desktop audio"
