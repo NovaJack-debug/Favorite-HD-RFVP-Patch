@@ -453,7 +453,11 @@ impl App {
                         // Keep the settings script from responding to hover and
                         // wheel input behind the independent interface page.
                         #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
-                        let interface_open = self.prim_renderer.ui_tab.pauses_vm();
+                        let interface_open = {
+                            let tab = &mut self.prim_renderer.ui_tab;
+                            tab.advance(frame_ms);
+                            tab.pauses_vm()
+                        };
                         #[cfg(not(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school"))))]
                         let interface_open = false;
                         if !interface_open {

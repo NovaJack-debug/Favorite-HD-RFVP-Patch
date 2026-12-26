@@ -187,6 +187,13 @@ impl Layout {
             self.button_height(),
         )
     }
+    fn dialog_duration(self) -> u64 {
+        match self {
+            Self::Stars => 120,
+            Self::Trilogy => 130,
+        }
+    }
+
     fn answer(self, yes: bool) -> Rect {
         let dx = if self == Self::Stars { 110 } else { 140 };
         let w = self.button_width();
@@ -332,12 +339,42 @@ enum Exit {
 }
 
 #[derive(Default)]
+struct ResetDialog {
+    pending: bool,
+    elapsed_ms: u64,
+}
+
+impl ResetDialog {
+    fn advance(&mut self, layout: Layout, dt: u64) {
+        self.elapsed_ms = if self.pending {
+            self.elapsed_ms
+                .saturating_add(dt)
+                .min(layout.dialog_duration())
+        } else {
+            self.elapsed_ms.saturating_sub(dt)
+        };
+    }
+
+    fn closing(&self) -> bool {
+        !self.pending && self.elapsed_ms != 0
+    }
+
+    // Native menu_bg fades linearly and expands from 10% height.
+    fn transform(&self, layout: Layout) -> (f32, f32, f32) {
+        let alpha = self.elapsed_ms as f32 / layout.dialog_duration() as f32;
+        let scale = 1. - 0.9 * (1. - alpha).powi(2);
+        let pivot = if layout == Layout::Stars { 522. } else { 540. };
+        (alpha, scale, pivot)
+    }
+}
+
+#[derive(Default)]
 pub(crate) struct Tab {
     layout: Option<Layout>,
     open: bool,
     modal: bool,
     exit: Exit,
-    reset_pending: bool,
+    reset: ResetDialog,
     cue: Option<Cue>,
     cursor: Option<(i32, i32)>,
     pressed: Option<MouseButton>,
@@ -372,6 +409,12 @@ impl Tab {
         }
     }
 
+    pub(crate) fn advance(&mut self, dt: u64) {
+        if let Some(layout) = self.layout {
+            self.reset.advance(layout, dt);
+        }
+    }
+
     pub(crate) fn pauses_vm(&self) -> bool {
         self.open && self.exit == Exit::Idle
     }
@@ -379,7 +422,7 @@ impl Tab {
     pub(crate) fn request_exit(&mut self) {
         if self.open && self.exit == Exit::Idle {
             self.exit = Exit::Requested;
-            self.reset_pending = false;
+            self.reset = ResetDialog::default();
             self.cursor = None;
         }
     }
@@ -401,7 +444,7 @@ impl Tab {
         self.modal = active;
         if active {
             self.open &= self.exit != Exit::Idle;
-            self.reset_pending = false;
+            self.reset = ResetDialog::default();
             self.cursor = None;
             self.escape = false;
         }
@@ -411,7 +454,7 @@ impl Tab {
         self.open = false;
         self.modal = false;
         self.exit = Exit::Idle;
-        self.reset_pending = false;
+        self.reset = ResetDialog::default();
         self.cue = None;
         self.layout = None;
         self.controls = None;
@@ -474,7 +517,10 @@ impl Tab {
     fn hovered(&self) -> Option<Action> {
         let layout = self.layout?;
         let point = self.cursor?;
-        if self.reset_pending {
+        if self.reset.closing() {
+            return None;
+        }
+        if self.reset.pending {
             return [true, false]
                 .into_iter()
                 .find(|&yes| layout.answer(yes).has(point))
@@ -484,12 +530,44 @@ impl Tab {
     }
 
     fn answer_reset(&mut self, yes: bool) {
-        self.reset_pending = false;
+        self.reset.pending = false;
         self.cue = Some(if yes { Cue::Confirm } else { Cue::Cancel });
         if yes {
             self.save_error = !prefs::apply(change(prefs::desired(), Action::Answer(true)));
         }
     }
+    fn handle_key(&mut self, key: &Key, pressed: bool, repeat: bool) -> bool {
+        // The script polls Ctrl throughout the farewell, after menu_bg is gone.
+        // Forward both edges even across page changes so a held key cannot stick.
+        if self.modal || matches!(key, Key::Named(NamedKey::Control)) {
+            return false;
+        }
+        let escape = matches!(key, Key::Named(NamedKey::Escape));
+        if self.exit != Exit::Idle || self.reset.closing() {
+            if escape && !pressed {
+                self.escape = false;
+            }
+            return true;
+        }
+        if escape && (self.open || self.escape) {
+            self.escape = pressed;
+            if pressed && !repeat {
+                if self.reset.pending {
+                    self.answer_reset(false);
+                } else {
+                    self.open = false;
+                    self.cue = Some(Cue::Cancel);
+                }
+            }
+            return true;
+        }
+        if self.reset.pending && matches!(key, Key::Named(NamedKey::Enter)) && pressed && !repeat {
+            self.answer_reset(true);
+            return true;
+        }
+        self.open && self.layout.is_some() && !self.unavailable
+    }
+
     pub(crate) fn handle_input(
         &mut self,
         event: &WindowEvent,
@@ -508,38 +586,17 @@ impl Tab {
                 return true;
             }
         }
+        if let WindowEvent::KeyboardInput { event, .. } = event {
+            return self.handle_key(&event.logical_key, event.state.is_pressed(), event.repeat);
+        }
         if self.modal {
             return false;
         }
-        if self.exit != Exit::Idle {
+        if self.exit != Exit::Idle || self.reset.closing() {
             return matches!(
                 event,
-                WindowEvent::MouseInput { .. }
-                    | WindowEvent::MouseWheel { .. }
-                    | WindowEvent::KeyboardInput { .. }
+                WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
             );
-        }
-        if let WindowEvent::KeyboardInput { event, .. } = event {
-            if event.logical_key == Key::Named(NamedKey::Escape) && (self.open || self.escape) {
-                self.escape = event.state.is_pressed();
-                if self.escape && !event.repeat {
-                    if self.reset_pending {
-                        self.answer_reset(false);
-                    } else {
-                        self.open = false;
-                        self.cue = Some(Cue::Cancel);
-                    }
-                }
-                return true;
-            }
-            if self.reset_pending
-                && event.logical_key == Key::Named(NamedKey::Enter)
-                && event.state.is_pressed()
-                && !event.repeat
-            {
-                self.answer_reset(true);
-                return true;
-            }
         }
         if self.layout.is_none() || self.unavailable {
             return false;
@@ -562,7 +619,7 @@ impl Tab {
                 }
                 self.pressed = Some(*button);
                 match (button, a) {
-                    (MouseButton::Right, _) if self.reset_pending => self.answer_reset(false),
+                    (MouseButton::Right, _) if self.reset.pending => self.answer_reset(false),
                     (MouseButton::Left, Some(Action::Answer(yes))) => self.answer_reset(yes),
                     (MouseButton::Right, _) | (MouseButton::Left, Some(Action::Back)) => {
                         self.open = false;
@@ -573,7 +630,7 @@ impl Tab {
                         self.cue = Some(Cue::Click);
                     }
                     (MouseButton::Left, Some(Action::Reset)) => {
-                        self.reset_pending = true;
+                        self.reset.pending = true;
                         self.cue = Some(Cue::Click);
                     }
                     (MouseButton::Left, Some(Action::Sample(..))) => self.cue = Some(Cue::Click),
@@ -590,7 +647,6 @@ impl Tab {
                 true
             }
             WindowEvent::MouseWheel { .. } => self.open,
-            WindowEvent::KeyboardInput { .. } => self.open,
             _ => false,
         }
     }
@@ -611,6 +667,7 @@ struct OptionsPage {
     anchors: [usize; 2],
     reset_draw: Option<usize>,
     modal: Option<usize>,
+    exit_layer: Option<usize>,
 }
 
 fn confirmation_sprite(name: &str) -> bool {
@@ -636,7 +693,22 @@ impl GpuPrimRenderer {
         let mut anchors = [usize::MAX; 2];
         let mut modal = None;
         let mut reset_draw = None;
+        let mut exit_layer = None;
         for (i, draw) in self.draws.iter().enumerate() {
+            // The script removes menu_bg before fading to black. Keep the
+            // interface under the fade even while the page remains visible.
+            if sheet.is_some()
+                && self.ui_tab.exit != Exit::Idle
+                && matches!(draw.tex, DrawTextureKey::White)
+                && !draw.additive
+            {
+                let start = draw.vertex_range.start as usize;
+                let a = self.vertices[start + 1].position;
+                let b = self.vertices[start + 2].position;
+                if a.x <= 0. && a.y <= 0. && b.x >= 1920. && b.y >= 1080. {
+                    exit_layer.get_or_insert(i);
+                }
+            }
             let DrawTextureKey::Graph(id) = draw.tex else {
                 continue;
             };
@@ -654,10 +726,15 @@ impl GpuPrimRenderer {
                 }
                 sheet = Some(id);
                 modal = None;
+                exit_layer = None;
                 reset_draw = None;
                 controls = None;
                 anchors = [usize::MAX; 2];
             } else if sheet.is_some() {
+                if self.ui_tab.exit != Exit::Idle && name.eq_ignore_ascii_case("menu_byebye") {
+                    exit_layer.get_or_insert(i);
+                    continue;
+                }
                 if confirmation_sprite(name) {
                     modal.get_or_insert(i);
                     continue;
@@ -707,6 +784,7 @@ impl GpuPrimRenderer {
             anchors,
             reset_draw,
             modal,
+            exit_layer,
         })
     }
     pub(super) fn interface_layer(&mut self, res: &GpuCommonResources, motion: &MotionManager) {
@@ -723,11 +801,12 @@ impl GpuPrimRenderer {
             anchors,
             reset_draw,
             modal,
+            exit_layer,
         }) = page
         else {
             self.ui_tab.open = false;
             self.ui_tab.exit = Exit::Idle;
-            self.ui_tab.reset_pending = false;
+            self.ui_tab.reset = ResetDialog::default();
             self.ui_tab.layout = None;
             self.ui_tab.controls = None;
             self.ui_tab.unavailable = false;
@@ -782,7 +861,7 @@ impl GpuPrimRenderer {
             for (draw, rect, base) in [(anchors[0], general, 0), (anchors[1], voice, 3 * general.2)]
             {
                 let hot =
-                    !self.ui_tab.reset_pending && self.ui_tab.cursor.is_some_and(|p| rect.has(p));
+                    !self.ui_tab.reset.pending && self.ui_tab.cursor.is_some_and(|p| rect.has(p));
                 let range = self.draws[draw].vertex_range.clone();
                 let vertices = &mut self.vertices[range.start as usize..range.end as usize];
                 let u = base + if hot { rect.2 } else { 0 };
@@ -849,11 +928,10 @@ impl GpuPrimRenderer {
         );
         if open {
             self.draw_interface(layout, sheet, parts, &style, hover);
-            if self.ui_tab.reset_pending {
+            if self.ui_tab.reset.elapsed_ms > 0 {
                 self.draw_reset(layout, hover);
             }
-            // Native exit animations remain above the live interface page.
-            let insert = modal.unwrap_or(before);
+            let insert = modal.unwrap_or(before).min(exit_layer.unwrap_or(before));
             let added = self.draws.len() - before;
             self.draws[insert..].rotate_right(added);
             if insert <= self.root0_draw_end {
@@ -936,16 +1014,18 @@ impl GpuPrimRenderer {
         let dims = vec2(tw as f32, th as f32);
         let pixel = vec2(2046.5, 1.5) / dims;
         let panel = atlas.labels.get("panel").copied();
+        let (alpha, scale, pivot) = self.ui_tab.reset.transform(layout);
         self.emit_sprite_vertices(
             Mat4::IDENTITY,
             1920.,
             1080.,
             pixel,
             pixel,
-            vec4(0., 0., 0., 0.32),
+            vec4(0., 0., 0., 0.32 * alpha),
             DrawTextureKey::Interface,
             false,
         );
+        let first = self.vertices.len();
         let (w, h, uv0, uv1, tint) = if let Some(Rect(x, y, w, h)) = panel {
             (
                 w,
@@ -983,6 +1063,13 @@ impl GpuPrimRenderer {
             false,
             WHITE,
         );
+        // Animate frame, text and buttons together, leaving the dimmer full-screen.
+        if alpha < 1. {
+            for v in &mut self.vertices[first..] {
+                v.position.y = pivot + (v.position.y - pivot) * scale;
+                v.color.w *= alpha;
+            }
+        }
     }
 
     fn draw_interface(
@@ -1308,6 +1395,31 @@ mod tests {
         assert_eq!(change(s, Action::Answer(true)), Settings::default());
     }
     #[test]
+    fn reset_follows_native_time_and_can_reverse_during_opening() {
+        for (layout, duration, pivot) in [(Layout::Stars, 120, 522.), (Layout::Trilogy, 130, 540.)]
+        {
+            let mut tab = Tab {
+                layout: Some(layout),
+                open: true,
+                ..Default::default()
+            };
+            tab.reset.pending = true;
+            tab.advance(duration / 2);
+            let (alpha, scale, y) = tab.reset.transform(layout);
+            assert_eq!((alpha, y), (0.5, pivot));
+            assert!((scale - 0.775).abs() < 0.0001);
+            tab.answer_reset(false);
+            tab.advance(10);
+            assert!(tab.reset.closing() && tab.reset.transform(layout).0 < alpha);
+            tab.advance(duration);
+            assert_eq!(tab.reset.elapsed_ms, 0);
+            tab.reset.pending = true;
+            tab.advance(u64::MAX);
+            assert_eq!(tab.reset.transform(layout), (1., 1., pivot));
+        }
+    }
+
+    #[test]
     fn reset_blocks_other_controls_and_cancel_keeps_page_open() {
         use winit::event::{DeviceId, ElementState};
         for layout in [Layout::Stars, Layout::Trilogy] {
@@ -1331,9 +1443,10 @@ mod tests {
             assert_eq!(click(&mut tab, left, interface), Some(Cue::Click));
             for cancel in [left, MouseButton::Right] {
                 assert_eq!(click(&mut tab, left, layout.reset()), Some(Cue::Click));
+                tab.advance(layout.dialog_duration());
                 for blocked in [general, layout.choice(0, false), layout.back()] {
                     assert_eq!(click(&mut tab, left, blocked), None);
-                    assert!(tab.reset_pending && tab.pauses_vm());
+                    assert!(tab.reset.pending && tab.pauses_vm());
                 }
                 tab.cursor = Some(layout.answer(true).center());
                 assert_eq!(tab.hovered(), Some(Action::Answer(true)));
@@ -1341,10 +1454,46 @@ mod tests {
                     click(&mut tab, cancel, layout.answer(false)),
                     Some(Cue::Cancel)
                 );
-                assert!(!tab.reset_pending && tab.pauses_vm());
+                assert!(!tab.reset.pending && tab.pauses_vm());
+                tab.advance(16);
+                assert!(tab.reset.closing());
+                assert_eq!(click(&mut tab, left, general), None);
+                assert_eq!(click(&mut tab, MouseButton::Right, general), None);
+                assert!(tab.pauses_vm());
+                tab.advance(layout.dialog_duration());
+                assert!(!tab.reset.closing());
             }
             assert_eq!(click(&mut tab, left, layout.back()), Some(Cue::Cancel));
             assert!(!tab.pauses_vm());
+        }
+    }
+
+    #[test]
+    fn ctrl_reaches_the_script_before_during_and_after_exit_confirmation() {
+        let ctrl = Key::Named(NamedKey::Control);
+        let enter = Key::Named(NamedKey::Enter);
+        for layout in [Layout::Stars, Layout::Trilogy] {
+            let mut tab = Tab {
+                open: true,
+                layout: Some(layout),
+                ..Default::default()
+            };
+            assert!(!tab.handle_key(&ctrl, true, false));
+            tab.request_exit();
+            assert!(!tab.handle_key(&ctrl, false, false));
+            tab.sync_exit(true);
+            tab.set_modal(true);
+            assert!(!tab.handle_key(&ctrl, true, false));
+            assert!(!tab.handle_key(&enter, true, false));
+            tab.set_modal(false);
+            assert!(!tab.handle_key(&ctrl, false, false));
+            assert!(!tab.handle_key(&ctrl, true, false));
+            assert!(!tab.handle_key(&ctrl, true, true));
+            assert!(tab.handle_key(&enter, true, false));
+            assert!(!tab.pauses_vm());
+            tab.sync_exit(false);
+            assert!(!tab.handle_key(&ctrl, false, false));
+            assert!(tab.pauses_vm());
         }
     }
 
@@ -1354,12 +1503,16 @@ mod tests {
             let mut tab = Tab {
                 layout: Some(layout),
                 open: true,
-                reset_pending: true,
+                reset: ResetDialog {
+                    pending: true,
+                    elapsed_ms: 60,
+                },
                 ..Default::default()
             };
             assert!(tab.pauses_vm());
             tab.request_exit();
-            assert!(!tab.reset_pending && !tab.pauses_vm());
+            assert!(!tab.reset.pending && !tab.pauses_vm());
+            assert_eq!(tab.reset.elapsed_ms, 0);
             tab.sync_exit(false);
             tab.set_modal(false);
             assert!(!tab.pauses_vm());
