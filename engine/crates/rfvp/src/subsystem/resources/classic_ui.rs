@@ -69,14 +69,20 @@ pub(super) fn interface_tab(c: &mut Canvas<'_>, text: &str) -> Option<()> {
     Some(())
 }
 
-// The night title uses alpha 3 white as a hit surface even in the empty
-// corners. Linear blending makes it visible. Clean the GPU copy only, so the
-// original hit mask, hover frames and gallery sprites stay untouched.
+// Day, sunset and night use separate sheets. Keep the complete suffix so
+// the display pass can distinguish normal buttons from hover frames and rays.
+fn title_key(id: &str) -> Option<&str> {
+    let (prefix, key) = id.split_once('_')?;
+    matches!(prefix, "title" | "title2" | "title3").then_some(key)
+}
+
+// Alpha 3 white forms a clickable surface even in empty corners. Linear
+// blending makes it visible at night. Clean only the GPU copy.
 pub(crate) fn title_for_display(
     path: &str,
     image: &image::DynamicImage,
 ) -> Option<image::DynamicImage> {
-    if image.height() != 40 || (profile() != Some(Game::Memoria)
+    if !matches!(image.height(), 40 | 68..=71) || (profile() != Some(Game::Memoria)
         && !crate::script::parser::steam_memoria::chinese())
     {
         return None;
@@ -87,24 +93,49 @@ pub(crate) fn title_for_display(
 
 fn title_without_matte(id: &str, image: &image::RgbaImage) -> Option<image::RgbaImage> {
     const MATTE: [u8; 4] = [255, 255, 255, 3];
-    let width = match id.to_ascii_lowercase().as_str() {
-        "title_start" => 275,
-        "title_continue" => 230,
-        "title_album" => 160,
-        "title_option" => 170,
-        "title_end" => 110,
+    // The same 40px hit surface sits below the glow's top padding in
+    // hover sprites. GAME START sometimes has one extra column of padding.
+    let id = id.to_ascii_lowercase();
+    let key = title_key(&id)?;
+    let (action, hover) = key.strip_suffix('2').map_or((key, false), |k| (k, true));
+    let (width, height, top) = match action {
+        "start" => (275, 71, 4),
+        "continue" => (230, 71, 4),
+        "album" => (160, 69, 3),
+        "option" => (170, 68, 4),
+        "end" => (110, 70, 3),
         _ => return None,
     };
-    if image.dimensions() != (width, 40)
-        || ![(0, 0), (width - 1, 0), (0, 39), (width - 1, 39)].iter()
-            .all(|&(x, y)| image.get_pixel(x, y).0 == MATTE)
+    let (height, top) = if hover { (height, top) } else { (40, 0) };
+    if image.dimensions() != (width, height)
+        && !(hover && action == "start" && image.dimensions() == (276, height))
     {
         return None;
     }
+    // The localized caption can already have faded the last two rows.
+    let caption = if hover { title_caption_top(height) } else { 40 };
+    let last = (top + 39).min(caption - 1);
+    if ![(0, top), (width - 1, top), (0, last), (width - 1, last)]
+        .iter()
+        .all(|&(x, y)| image.get_pixel(x, y).0 == MATTE)
+    {
+        return None;
+    }
+
     let mut display = image.clone();
-    for pixel in display.pixels_mut() {
-        if pixel.0 == MATTE {
+    for (x, y, pixel) in display.enumerate_pixels_mut() {
+        let hit = x < width && (top..top + 40).contains(&y) && pixel.0 == MATTE;
+        // fade_caption carries alpha 3 into four rows as 2, 1, 1, 1.
+        let tail = (caption..caption + 4).contains(&y)
+            && matches!(pixel.0, [255, 255, 255, 1..=2])
+            && image.get_pixel(x, caption - 1).0 == MATTE;
+        if hit || tail {
             pixel[3] = 0;
+        }
+        // Linear filtering mixes RGB even at zero alpha. Match the Chinese
+        // caption's dark glow so transparent white cannot outline each glyph.
+        if y >= caption && pixel[3] == 0 {
+            pixel.0[..3].copy_from_slice(&DARK);
         }
     }
     Some(display)
@@ -316,13 +347,14 @@ impl Canvas<'_> {
     }
 }
 
+fn title_caption_top(height: u32) -> u32 {
+    (height - 28).max(42)
+}
+
 fn title(c: &mut Canvas<'_>, g: Game, id: &str) {
-    let Some((prefix, key)) = id.split_once('_') else {
+    let Some(key) = title_key(id) else {
         return;
     };
-    if !matches!(prefix, "title" | "title2" | "title3") {
-        return;
-    }
     let star = g.stars();
     let hover = key.ends_with(if star { '2' } else { '1' });
     let action = key.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -360,7 +392,7 @@ fn title(c: &mut Canvas<'_>, g: Game, id: &str) {
         return;
     }
     if star && (68..=72).contains(&c.h) {
-        let y = (c.h - 28).max(42);
+        let y = title_caption_top(c.h as u32) as i32;
         fade_caption(c, y, false);
         let gap = ((c.w - 52 - label.chars().count() as i32 * 16)
             / (label.chars().count() as i32 - 1))
@@ -607,22 +639,65 @@ mod classic_ui_tests {
     }
     #[test]
     fn title_matte_is_display_only_and_exact() {
-        for (key, width) in [
-            ("title_start", 275), ("title_continue", 230), ("title_album", 160),
-            ("title_option", 170), ("title_end", 110),
+        for (action, width) in [
+            ("start", 275), ("continue", 230), ("album", 160),
+            ("option", 170), ("end", 110),
         ] {
             let mut source = image::RgbaImage::from_pixel(width, 40, image::Rgba([255, 255, 255, 3]));
             source.put_pixel(3, 2, image::Rgba([255, 255, 255, 4]));
             source.put_pixel(4, 2, image::Rgba([180, 235, 255, 3]));
-            let display = title_without_matte(key, &source).unwrap();
-            assert_eq!(display.get_pixel(0, 0)[3], 0);
-            assert_eq!(source.get_pixel(0, 0)[3], 3);
-            assert_eq!(display.get_pixel(3, 2), source.get_pixel(3, 2));
-            assert_eq!(display.get_pixel(4, 2), source.get_pixel(4, 2));
-            assert!(title_without_matte(&format!("{key}2"), &source).is_none());
+            for theme in ["title", "title2", "title3", "TITLE3"] {
+                let key = format!("{theme}_{action}");
+                let display = title_without_matte(&key, &source).unwrap();
+                assert_eq!(display.get_pixel(0, 0)[3], 0);
+                assert_eq!(source.get_pixel(0, 0)[3], 3);
+                assert_eq!(display.get_pixel(3, 2), source.get_pixel(3, 2));
+                assert_eq!(display.get_pixel(4, 2), source.get_pixel(4, 2));
+                assert!(title_without_matte(&format!("{key}2"), &source).is_none());
+                assert!(title_without_matte(&format!("{key}_ray"), &source).is_none());
+            }
+            assert!(title_without_matte(&format!("title4_{action}"), &source).is_none());
             assert!(title_without_matte("title_back", &source).is_none());
             source.get_pixel_mut(0, 0)[3] = 0;
-            assert!(title_without_matte(key, &source).is_none());
+            assert!(title_without_matte(&format!("title3_{action}"), &source).is_none());
+        }
+    }
+
+    #[test]
+    fn memoria_hover_has_an_inset_hit_area_and_a_separate_caption() {
+        let matte = image::Rgba([255, 255, 255, 3]);
+        for (action, w, h, top) in [
+            ("start", 276, 71, 4), ("start", 275, 71, 4), ("continue", 230, 71, 4),
+            ("album", 160, 69, 3), ("option", 170, 68, 4), ("end", 110, 70, 3),
+        ] {
+            let mut src = image::RgbaImage::new(w, h);
+            for y in top..top + 40 {
+                for x in 0..w.min(275) {
+                    src.put_pixel(x, y, matte);
+                }
+            }
+            let caption = title_caption_top(h);
+            for (dy, alpha) in [2, 1, 1, 1].into_iter().enumerate() {
+                src.put_pixel(0, caption + dy as u32, image::Rgba([255, 255, 255, alpha]));
+            }
+            src.put_pixel(1, 0, matte);
+            src.put_pixel(4, top + 5, image::Rgba([255, 255, 255, 4]));
+            src.put_pixel(5, caption + 1, image::Rgba([10, 48, 74, 2]));
+            src.put_pixel(6, h - 1, matte);
+            for theme in ["title", "title2", "title3"] {
+                let key = format!("{theme}_{action}2");
+                let display = title_without_matte(&key, &src).unwrap();
+                assert_eq!(src.get_pixel(0, top), &matte);
+                assert_eq!(display.get_pixel(0, caption).0[..3], DARK);
+                assert_eq!(display.get_pixel(0, h - 1)[3], 0);
+                assert!((top..caption + 4).all(|y| display.get_pixel(0, y)[3] == 0));
+                for (x, y) in [(1, 0), (4, top + 5), (5, caption + 1), (6, h - 1)] {
+                    assert_eq!(display.get_pixel(x, y), src.get_pixel(x, y));
+                }
+                assert!(title_without_matte(&format!("{theme}_{action}"), &src).is_none());
+            }
+            src.get_pixel_mut(0, top)[3] = 0;
+            assert!(title_without_matte(&format!("title3_{action}2"), &src).is_none());
         }
     }
 

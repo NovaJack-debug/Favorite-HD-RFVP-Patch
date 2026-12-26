@@ -187,6 +187,12 @@ impl Layout {
             self.button_height(),
         )
     }
+    fn answer(self, yes: bool) -> Rect {
+        let dx = if self == Self::Stars { 110 } else { 140 };
+        let w = self.button_width();
+        let h = self.button_height();
+        Rect(960 + if yes { -dx } else { dx } - w / 2, 554 - h / 2, w, h)
+    }
     fn reset(self) -> Rect {
         match self {
             Self::Stars => Rect(1730, 80, 120, 30),
@@ -239,6 +245,7 @@ enum Action {
     Sample(i32, bool),
     Back,
     Reset,
+    Answer(bool),
     Choose(usize, bool),
 }
 fn hit(layout: Layout, open: bool, point: (i32, i32)) -> Option<Action> {
@@ -293,10 +300,35 @@ fn change(mut s: Settings, a: Action) -> Settings {
         Action::Choose(3, b) => s.fit = !b,
         Action::Choose(4, b) => s.fallback = !b,
         Action::Choose(5, b) => s.keep_art = !b,
-        Action::Reset => return Settings::default(),
+        Action::Answer(true) => return Settings::default(),
         _ => (),
     }
     s
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cue {
+    Click,
+    Confirm,
+    Cancel,
+}
+
+impl Cue {
+    fn path(self) -> &'static str {
+        match self {
+            Self::Click => "se_sys/003",
+            Self::Confirm => "se_sys/002",
+            Self::Cancel => "se_sys/005",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Exit {
+    #[default]
+    Idle,
+    Requested,
+    Script,
 }
 
 #[derive(Default)]
@@ -304,6 +336,9 @@ pub(crate) struct Tab {
     layout: Option<Layout>,
     open: bool,
     modal: bool,
+    exit: Exit,
+    reset_pending: bool,
+    cue: Option<Cue>,
     cursor: Option<(i32, i32)>,
     pressed: Option<MouseButton>,
     escape: bool,
@@ -337,16 +372,36 @@ impl Tab {
         }
     }
 
-    pub(crate) fn is_open(&self) -> bool {
-        self.open
+    pub(crate) fn pauses_vm(&self) -> bool {
+        self.open && self.exit == Exit::Idle
     }
 
-    // Confirmation dialogs belong to the script. Retain the header and its
-    // cached artwork, but never suspend the VM or handle the dialog's input.
+    pub(crate) fn request_exit(&mut self) {
+        if self.open && self.exit == Exit::Idle {
+            self.exit = Exit::Requested;
+            self.reset_pending = false;
+            self.cursor = None;
+        }
+    }
+
+    // Both answers hide menu_bg. Only cancellation releases ExitMode(3)
+    // via ExitMode(4). On "yes" the VM still has shutdown work to do.
+    fn sync_exit(&mut self, locked: bool) {
+        self.exit = match (self.exit, locked) {
+            // The request is consumed a few ticks before the script locks.
+            (Exit::Requested, true) => Exit::Script,
+            (Exit::Script, false) => Exit::Idle,
+            (state, _) => state,
+        };
+    }
+
+    // Script dialogs own input. Keep the interface page underneath a
+    // native OS-close confirmation that was opened from this tab.
     fn set_modal(&mut self, active: bool) {
         self.modal = active;
         if active {
-            self.open = false;
+            self.open &= self.exit != Exit::Idle;
+            self.reset_pending = false;
             self.cursor = None;
             self.escape = false;
         }
@@ -355,6 +410,9 @@ impl Tab {
     pub(crate) fn language_changed(&mut self, game: &mut crate::subsystem::world::GameData) {
         self.open = false;
         self.modal = false;
+        self.exit = Exit::Idle;
+        self.reset_pending = false;
+        self.cue = None;
         self.layout = None;
         self.controls = None;
         self.unavailable = false;
@@ -371,6 +429,12 @@ impl Tab {
         game: &mut crate::subsystem::world::GameData,
         res: &GpuCommonResources,
     ) {
+        self.sync_exit(game.get_lock_scripter());
+        if let Some(cue) = self.cue.take() {
+            if let Err(e) = game.se_player.play_system_cue(cue.path(), &game.vfs) {
+                log::warn!("Could not play interface cue: {e}");
+            }
+        }
         if let Some(layout) = self.layout {
             if self.controls.is_none() && !self.unavailable {
                 self.controls = skin::Controls::load(game, layout);
@@ -408,7 +472,23 @@ impl Tab {
     }
 
     fn hovered(&self) -> Option<Action> {
-        hit(self.layout?, self.open, self.cursor?)
+        let layout = self.layout?;
+        let point = self.cursor?;
+        if self.reset_pending {
+            return [true, false]
+                .into_iter()
+                .find(|&yes| layout.answer(yes).has(point))
+                .map(Action::Answer);
+        }
+        hit(layout, self.open, point)
+    }
+
+    fn answer_reset(&mut self, yes: bool) {
+        self.reset_pending = false;
+        self.cue = Some(if yes { Cue::Confirm } else { Cue::Cancel });
+        if yes {
+            self.save_error = !prefs::apply(change(prefs::desired(), Action::Answer(true)));
+        }
     }
     pub(crate) fn handle_input(
         &mut self,
@@ -431,10 +511,33 @@ impl Tab {
         if self.modal {
             return false;
         }
+        if self.exit != Exit::Idle {
+            return matches!(
+                event,
+                WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::KeyboardInput { .. }
+            );
+        }
         if let WindowEvent::KeyboardInput { event, .. } = event {
             if event.logical_key == Key::Named(NamedKey::Escape) && (self.open || self.escape) {
-                self.open = false;
                 self.escape = event.state.is_pressed();
+                if self.escape && !event.repeat {
+                    if self.reset_pending {
+                        self.answer_reset(false);
+                    } else {
+                        self.open = false;
+                        self.cue = Some(Cue::Cancel);
+                    }
+                }
+                return true;
+            }
+            if self.reset_pending
+                && event.logical_key == Key::Named(NamedKey::Enter)
+                && event.state.is_pressed()
+                && !event.repeat
+            {
+                self.answer_reset(true);
                 return true;
             }
         }
@@ -459,15 +562,26 @@ impl Tab {
                 }
                 self.pressed = Some(*button);
                 match (button, a) {
+                    (MouseButton::Right, _) if self.reset_pending => self.answer_reset(false),
+                    (MouseButton::Left, Some(Action::Answer(yes))) => self.answer_reset(yes),
                     (MouseButton::Right, _) | (MouseButton::Left, Some(Action::Back)) => {
-                        self.open = false
+                        self.open = false;
+                        self.cue = Some(Cue::Cancel);
                     }
-                    (MouseButton::Left, Some(Action::Tab)) => self.open = true,
-                    (MouseButton::Left, Some(Action::Sample(..))) => (),
-                    (MouseButton::Left, Some(action)) => {
+                    (MouseButton::Left, Some(Action::Tab)) if !self.open => {
+                        self.open = true;
+                        self.cue = Some(Cue::Click);
+                    }
+                    (MouseButton::Left, Some(Action::Reset)) => {
+                        self.reset_pending = true;
+                        self.cue = Some(Cue::Click);
+                    }
+                    (MouseButton::Left, Some(Action::Sample(..))) => self.cue = Some(Cue::Click),
+                    (MouseButton::Left, Some(action @ Action::Choose(..))) => {
                         let old = prefs::desired();
                         let new = change(old, action);
                         if old != new || self.save_error {
+                            self.cue = Some(Cue::Click);
                             self.save_error = !prefs::apply(new)
                         }
                     }
@@ -496,7 +610,7 @@ struct OptionsPage {
     parts: u16,
     anchors: [usize; 2],
     reset_draw: Option<usize>,
-    modal: bool,
+    modal: Option<usize>,
 }
 
 fn confirmation_sprite(name: &str) -> bool {
@@ -520,7 +634,7 @@ impl GpuPrimRenderer {
         let mut sheet = None;
         let mut controls = None;
         let mut anchors = [usize::MAX; 2];
-        let mut modal = false;
+        let mut modal = None;
         let mut reset_draw = None;
         for (i, draw) in self.draws.iter().enumerate() {
             let DrawTextureKey::Graph(id) = draw.tex else {
@@ -539,13 +653,13 @@ impl GpuPrimRenderer {
                     return None;
                 }
                 sheet = Some(id);
-                modal = false;
+                modal = None;
                 reset_draw = None;
                 controls = None;
                 anchors = [usize::MAX; 2];
             } else if sheet.is_some() {
                 if confirmation_sprite(name) {
-                    modal = true;
+                    modal.get_or_insert(i);
                     continue;
                 }
                 if name.eq_ignore_ascii_case("slf_load_bg")
@@ -601,17 +715,19 @@ impl GpuPrimRenderer {
         let page = self.options_page(motion);
         self.confirmation_layer(res, motion);
         self.ui_tab
-            .set_modal(page.as_ref().is_some_and(|p| p.modal));
+            .set_modal(page.as_ref().is_some_and(|p| p.modal.is_some()));
         let Some(OptionsPage {
             layout,
             sheet,
             parts,
             anchors,
             reset_draw,
-            ..
+            modal,
         }) = page
         else {
             self.ui_tab.open = false;
+            self.ui_tab.exit = Exit::Idle;
+            self.ui_tab.reset_pending = false;
             self.ui_tab.layout = None;
             self.ui_tab.controls = None;
             self.ui_tab.unavailable = false;
@@ -665,7 +781,8 @@ impl GpuPrimRenderer {
             let dims = vec2(tw as f32, th as f32);
             for (draw, rect, base) in [(anchors[0], general, 0), (anchors[1], voice, 3 * general.2)]
             {
-                let hot = self.ui_tab.cursor.is_some_and(|p| rect.has(p));
+                let hot =
+                    !self.ui_tab.reset_pending && self.ui_tab.cursor.is_some_and(|p| rect.has(p));
                 let range = self.draws[draw].vertex_range.clone();
                 let vertices = &mut self.vertices[range.start as usize..range.end as usize];
                 let u = base + if hot { rect.2 } else { 0 };
@@ -732,8 +849,15 @@ impl GpuPrimRenderer {
         );
         if open {
             self.draw_interface(layout, sheet, parts, &style, hover);
-            if self.root0_draw_end == before {
-                self.root0_draw_end = self.draws.len();
+            if self.ui_tab.reset_pending {
+                self.draw_reset(layout, hover);
+            }
+            // Native exit animations remain above the live interface page.
+            let insert = modal.unwrap_or(before);
+            let added = self.draws.len() - before;
+            self.draws[insert..].rotate_right(added);
+            if insert <= self.root0_draw_end {
+                self.root0_draw_end += added;
             }
         } else {
             // Keep the new tab in the same draw tree as its neighbours,
@@ -806,6 +930,61 @@ impl GpuPrimRenderer {
         };
         self.word(label, r.center(), false, color);
     }
+    fn draw_reset(&mut self, layout: Layout, hover: Option<Action>) {
+        let atlas = self.ui_tab.atlas.as_ref().unwrap();
+        let (tw, th) = atlas.texture.size();
+        let dims = vec2(tw as f32, th as f32);
+        let pixel = vec2(2046.5, 1.5) / dims;
+        let panel = atlas.labels.get("panel").copied();
+        self.emit_sprite_vertices(
+            Mat4::IDENTITY,
+            1920.,
+            1080.,
+            pixel,
+            pixel,
+            vec4(0., 0., 0., 0.32),
+            DrawTextureKey::Interface,
+            false,
+        );
+        let (w, h, uv0, uv1, tint) = if let Some(Rect(x, y, w, h)) = panel {
+            (
+                w,
+                h,
+                vec2(x as f32, y as f32) / dims,
+                vec2((x + w) as f32, (y + h) as f32) / dims,
+                WHITE,
+            )
+        } else {
+            (550, 180, pixel, pixel, vec4(0.01, 0.09, 0.16, 0.95))
+        };
+        self.emit_sprite_vertices(
+            Mat4::from_translation(vec3((960 - w / 2) as f32, (540 - h / 2) as f32, 0.)),
+            w as f32,
+            h as f32,
+            uv0,
+            uv1,
+            tint,
+            DrawTextureKey::Interface,
+            false,
+        );
+        self.word("reset_question", (960, 488), false, WHITE);
+        for (yes, label) in [(true, "是"), (false, "否")] {
+            self.native_button(
+                layout,
+                layout.answer(yes),
+                label,
+                (hover == Some(Action::Answer(yes))) as i32,
+                false,
+            );
+        }
+        self.word(
+            "reset_scope",
+            (960, if layout == Layout::Stars { 613 } else { 617 }),
+            false,
+            WHITE,
+        );
+    }
+
     fn draw_interface(
         &mut self,
         layout: Layout,
@@ -1004,11 +1183,11 @@ mod tests {
             assert_eq!(tab.hovered(), None);
             for state in [ElementState::Pressed, ElementState::Released] {
                 assert!(!tab.handle_input(&click(state), point, true));
-                assert!(!tab.is_open());
+                assert!(!tab.pauses_vm());
             }
             tab.set_modal(false);
             assert!(tab.handle_input(&click(ElementState::Pressed), point, true));
-            assert!(tab.is_open());
+            assert!(tab.pauses_vm());
         }
     }
 
@@ -1124,8 +1303,76 @@ mod tests {
             s = change(s, Action::Choose(2, true))
         }
         assert_eq!(s.percent, 150);
-        assert_eq!(change(s, Action::Reset), Settings::default());
+        assert_eq!(change(s, Action::Reset), s);
+        assert_eq!(change(s, Action::Answer(false)), s);
+        assert_eq!(change(s, Action::Answer(true)), Settings::default());
     }
+    #[test]
+    fn reset_blocks_other_controls_and_cancel_keeps_page_open() {
+        use winit::event::{DeviceId, ElementState};
+        for layout in [Layout::Stars, Layout::Trilogy] {
+            let mut tab = Tab {
+                layout: Some(layout),
+                ..Default::default()
+            };
+            let click = |tab: &mut Tab, button, rect: Rect| {
+                for state in [ElementState::Pressed, ElementState::Released] {
+                    let event = WindowEvent::MouseInput {
+                        device_id: DeviceId::dummy(),
+                        state,
+                        button,
+                    };
+                    assert!(tab.handle_input(&event, rect.center(), true));
+                }
+                tab.cue.take()
+            };
+            let [general, _, interface] = layout.tabs();
+            let left = MouseButton::Left;
+            assert_eq!(click(&mut tab, left, interface), Some(Cue::Click));
+            for cancel in [left, MouseButton::Right] {
+                assert_eq!(click(&mut tab, left, layout.reset()), Some(Cue::Click));
+                for blocked in [general, layout.choice(0, false), layout.back()] {
+                    assert_eq!(click(&mut tab, left, blocked), None);
+                    assert!(tab.reset_pending && tab.pauses_vm());
+                }
+                tab.cursor = Some(layout.answer(true).center());
+                assert_eq!(tab.hovered(), Some(Action::Answer(true)));
+                assert_eq!(
+                    click(&mut tab, cancel, layout.answer(false)),
+                    Some(Cue::Cancel)
+                );
+                assert!(!tab.reset_pending && tab.pauses_vm());
+            }
+            assert_eq!(click(&mut tab, left, layout.back()), Some(Cue::Cancel));
+            assert!(!tab.pauses_vm());
+        }
+    }
+
+    #[test]
+    fn exit_preempts_reset_and_lends_the_vm_to_the_native_dialog() {
+        for layout in [Layout::Stars, Layout::Trilogy] {
+            let mut tab = Tab {
+                layout: Some(layout),
+                open: true,
+                reset_pending: true,
+                ..Default::default()
+            };
+            assert!(tab.pauses_vm());
+            tab.request_exit();
+            assert!(!tab.reset_pending && !tab.pauses_vm());
+            tab.sync_exit(false);
+            tab.set_modal(false);
+            assert!(!tab.pauses_vm());
+            tab.sync_exit(true);
+            tab.set_modal(true);
+            assert!(tab.open && !tab.pauses_vm());
+            tab.set_modal(false);
+            assert!(!tab.pauses_vm());
+            tab.sync_exit(false);
+            assert!(tab.pauses_vm());
+        }
+    }
+
     #[test]
     fn consume_open_and_close_pairs_without_leaking_to_script() {
         use winit::event::{DeviceId, ElementState};

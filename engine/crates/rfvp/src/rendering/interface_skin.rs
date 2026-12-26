@@ -99,11 +99,38 @@ pub(super) struct Controls {
     pub(super) tab: RgbaImage,
     pub(super) voice: RgbaImage,
     buttons: RgbaImage,
+    pub(super) panel: Option<RgbaImage>,
 }
 impl Controls {
     pub(super) fn load(game: &GameData, layout: Layout) -> Option<Self> {
         let bytes = game.vfs.read_file("graph/opt_parts").ok()?;
-        Self::extract(layout, &decode("", &bytes)?)
+        let mut controls = Self::extract(layout, &decode("", &bytes)?)?;
+        controls.panel = game
+            .vfs
+            .read_file("graph/menu_bg")
+            .ok()
+            .and_then(|bytes| decode("", &bytes))
+            .and_then(|panel| Self::reset_panel(layout, panel));
+        Some(controls)
+    }
+
+    // Keep the native frame but remove the script's "show again" caption.
+    // Interface reset is always confirmed and has no checkbox.
+    fn reset_panel(layout: Layout, mut panel: RgbaImage) -> Option<RgbaImage> {
+        let (dims, x, y, w, h) = match layout {
+            Layout::Stars => ((550, 180), 144, 151, 258, 24),
+            Layout::Trilogy => ((783, 200), 273, 166, 236, 23),
+        };
+        if panel.dimensions() != dims {
+            return None;
+        }
+        for j in y..y + h {
+            let pixel = *panel.get_pixel(x + w + 4, j);
+            for i in x..x + w {
+                panel.put_pixel(i, j, pixel);
+            }
+        }
+        Some(panel)
     }
 
     fn extract(layout: Layout, controls: &RgbaImage) -> Option<Self> {
@@ -148,6 +175,7 @@ impl Controls {
             tab,
             voice,
             buttons,
+            panel: None,
         })
     }
 }

@@ -172,6 +172,15 @@ impl Atlas {
                 23.,
                 false,
             )?;
+            put(
+                "reset_question",
+                "要恢复本页默认设置吗？",
+                450,
+                40,
+                43.,
+                false,
+            )?;
+            put("reset_scope", "仅影响本页", 200, 19, 16., false)?;
             put("reset_hint", "仅恢复本页的默认设置。", 1120, 28, 23., false)?;
             put(
                 "back_hint",
@@ -214,7 +223,23 @@ impl Atlas {
             )?;
         }
         if full {
-            let height = (y + row + 2).min(image.height());
+            let mut height = y + row + 2;
+            image.put_pixel(2046, 1, image::Rgba([255; 4]));
+            if let Some(panel) = &controls.panel {
+                if height + panel.height() <= image.height() {
+                    image::imageops::replace(&mut image, panel, 0, i64::from(height));
+                    labels.insert(
+                        "panel",
+                        Rect(
+                            0,
+                            height as i32,
+                            panel.width() as i32,
+                            panel.height() as i32,
+                        ),
+                    );
+                    height += panel.height();
+                }
+            }
             image = image::imageops::crop_imm(&image, 0, 0, image.width(), height).to_image();
         }
         debug_assert!(

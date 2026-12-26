@@ -80,6 +80,16 @@ impl SePlayer {
         self.channels.play(slot, repeat, volume, pan, fade_in, vfs)
     }
 
+    // Only reuse a cue that the active script has already loaded. Never
+    // replace a slot that another game may have assigned to a voice or SE.
+    pub(crate) fn play_system_cue(&mut self, path: &str, vfs: &Vfs) -> Result<()> {
+        if let Some(slot) = self.channels.loaded_slot(path) {
+            self.set_type(slot, 4);
+            self.play(slot, false, 1.0, 0.5, Tween::default(), vfs)?;
+        }
+        Ok(())
+    }
+
     pub fn set_volume(&mut self, slot: i32, volume: f32, tween: Tween) {
         self.channels.set_volume(slot, volume, tween);
     }

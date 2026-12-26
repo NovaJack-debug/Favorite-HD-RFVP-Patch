@@ -375,6 +375,10 @@ impl App {
                 if gd.get_close_immediate() {
                     self.pending_app_exit = true;
                 } else {
+                    // ExitMode(0) is polled by the script. Let it run immediately
+                    // even when the independent interface page owns input.
+                    #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
+                    self.prim_renderer.ui_tab.request_exit();
                     gd.set_close_pending(true);
                 }
             }
@@ -449,7 +453,7 @@ impl App {
                         // Keep the settings script from responding to hover and
                         // wheel input behind the independent interface page.
                         #[cfg(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school")))]
-                        let interface_open = self.prim_renderer.ui_tab.is_open();
+                        let interface_open = self.prim_renderer.ui_tab.pauses_vm();
                         #[cfg(not(all(windows,feature="gpu-render",not(feature="no_std"),not(feature="old_school"))))]
                         let interface_open = false;
                         if !interface_open {
