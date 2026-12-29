@@ -13,6 +13,101 @@ fn test_game() -> GameData {
     GameData::with_audio_manager(Arc::new(audio))
 }
 
+#[test]
+fn gallery_rand_is_an_integer_for_script_modulo() {
+    use crate::script::{vm_mod, Variant, VmSyscall};
+
+    let mut game = test_game();
+    for size in [1, 2, 5, 6, 70, 100, 550, 750] {
+        let n = game.do_syscall("Rand", vec![]).unwrap();
+        assert!(matches!(n, Variant::Int(0..=32767)));
+        let index = vm_mod(n, Variant::Int(size)).as_int().unwrap();
+        assert!((0..size).contains(&index));
+    }
+}
+
+// FVP_TEST_SHUFFLE_HCB is a path list of local scripts. Execute just the
+// picker with synthetic unlock flags, never audio or save syscalls.
+#[test]
+#[ignore = "requires local FAVORITE HD HCBs"]
+fn gallery_shuffle_returns_an_unlocked_track() {
+    use crate::script::{context::Context, global::GLOBAL, parser::Nls, Table, Variant};
+
+    let paths = std::env::var_os("FVP_TEST_SHUFFLE_HCB").unwrap();
+    let mut game = test_game();
+    for path in std::env::split_paths(&paths) {
+        let mut p = Parser::new(&path, Nls::GBK).unwrap();
+        let rand = (0..p.syscall_count)
+            .find(|&id| {
+                p.get_syscall(id)
+                    .is_some_and(|s| s.name == "Rand" && s.args == 0)
+            })
+            .unwrap();
+        // Both shuffle branches use Rand() % count as the unlock table index.
+        let code = &p.buffer[..p.get_sys_desc_offset() as usize];
+        let sites: Vec<_> = code
+            .windows(15)
+            .enumerate()
+            .filter_map(|(i, w)| {
+                (w[0] == 3
+                    && w[1..3] == rand.to_le_bytes()
+                    && w[3..5] == [20, 15]
+                    && w[7..13] == [30, 22, 1, 16, 1, 17])
+                .then_some(i)
+            })
+            .collect();
+        assert_eq!(sites.len(), 2, "{path:?}");
+        let entry = code[..sites[0]]
+            .windows(7)
+            .rposition(|w| w == [1, 0, 3, 12, 0, 22, 0])
+            .unwrap();
+        let count = p.read_u16(sites[0] + 5).unwrap();
+        let unlocked = p.read_u16(sites[0] + 13).unwrap();
+        let original = std::mem::take(&mut *GLOBAL.lock().unwrap());
+        for n in [1, 2, 5, 6, 8] {
+            let mut tracks = Table::new();
+            for i in 0..n {
+                tracks.insert(i as u32, Variant::True);
+            }
+            let mut recent = Table::new();
+            for i in 1..5 {
+                recent.insert(i as u32, Variant::Int(i + 1));
+            }
+            {
+                let mut g = GLOBAL.lock().unwrap();
+                g.init_with(
+                    p.get_non_volatile_global_count(),
+                    p.get_volatile_global_count(),
+                );
+                g.set(count, Variant::Int(8));
+                g.set(count + 4, Variant::Int(1)); // current, recorded at recent[0]
+                g.set(count + 6, Variant::Int(0));
+                g.set(count + 7, Variant::Table(recent));
+                g.set(unlocked, Variant::Table(tracks));
+            }
+            let mut ctx = Context::new(entry as u32, 0);
+            for _ in 0..20000 {
+                if ctx.should_exit_now() {
+                    break;
+                }
+                if p.read_u8(ctx.get_pc()).unwrap() == 3 {
+                    assert_eq!(p.read_u16(ctx.get_pc() + 1).unwrap(), rand);
+                }
+                ctx.dispatch_opcode(&mut game, &mut p).unwrap();
+            }
+            assert!(ctx.should_exit_now(), "{path:?}: shuffle stalled at n={n}");
+            let picked = ctx.capture_snapshot_v1().return_value.as_int().unwrap();
+            let first = if n > 5 { 6 } else { n.min(2) };
+            assert!(
+                (first..=n).contains(&picked),
+                "{path:?}: n={n}, picked={picked}"
+            );
+        }
+        *GLOBAL.lock().unwrap() = original;
+        println!("Shuffle picker passed for {path:?}");
+    }
+}
+
 fn parser(bytes: Vec<u8>) -> Parser {
     let mut parser = Parser::default();
     parser.buffer = Arc::new(bytes);
