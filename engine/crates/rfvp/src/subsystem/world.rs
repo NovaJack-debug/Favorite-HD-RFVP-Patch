@@ -69,7 +69,7 @@ use crate::subsystem::components::syscalls::thread::{
 };
 use crate::subsystem::components::syscalls::timer::{TimerGet, TimerSet, TimerSuspend};
 use crate::subsystem::components::syscalls::utils::{
-    BreakPoint, FloatToInt, IntToText, Rand, SysAtSkipName, SysProjFolder,
+    BreakPoint, FloatToInt, IntToText, SysAtSkipName, SysProjFolder,
 };
 use crate::subsystem::components::syscalls::utils::{ExitMode, WindowMode};
 
@@ -604,6 +604,16 @@ impl VmSyscall for GameData {
     }
 }
 
+// FAVORITE scripts use Rand() % count. The VM's Mod accepts integers only,
+// so a floating-point result leaves the shuffle picker retrying a nil index.
+struct FvpRand;
+
+impl Syscaller for FvpRand {
+    fn call(&self, _game: &mut GameData, _args: &[Variant]) -> anyhow::Result<Variant> {
+        Ok(Variant::Int(crate::platform_random::range_i32(0, 32768)))
+    }
+}
+
 // no one wants to own this:(
 lazy_static::lazy_static! {
     static ref SYSCALL_TBL : AtomicRefCell<StableHashMap<String, Box<dyn Syscaller + 'static + Send + Sync>>> = {
@@ -631,7 +641,7 @@ lazy_static::lazy_static! {
 
         // utils apis
         m.insert("IntToText".into(), Box::new(IntToText));
-        m.insert("Rand".into(), Box::new(Rand));
+        m.insert("Rand".into(), Box::new(FvpRand));
         m.insert("SysProjFolder".into(), Box::new(SysProjFolder));
         m.insert("SysAtSkipName".into(), Box::new(SysAtSkipName));
         m.insert("Debmess".into(), Box::new(Debmess));
